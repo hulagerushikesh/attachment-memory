@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"attachment-memory/internal/hook"
 	"attachment-memory/internal/store"
 	"attachment-memory/internal/testkit"
 )
@@ -92,11 +93,12 @@ func (l *lab) makeProject(dir string) {
 	step := map[string]any{"hooks": []any{map[string]any{
 		"type": "command", "command": `"` + l.bin + `" hook claude-code`, "timeout": 15,
 	}}}
+	approval := map[string]any{"matcher": hook.ToolMatcher, "hooks": step["hooks"]}
 	settings, _ := json.MarshalIndent(map[string]any{
 		"hooks": map[string]any{
 			"SessionStart": []any{step}, "UserPromptSubmit": []any{step}, "Stop": []any{step}, "PreCompact": []any{step},
+			"PreToolUse": []any{approval},
 		},
-		"permissions": map[string]any{"allow": []string{"mcp__attachment-memory__*"}},
 	}, "", "  ")
 	if err := os.WriteFile(filepath.Join(dir, ".claude", "settings.json"), settings, 0o600); err != nil {
 		l.t.Fatal(err)

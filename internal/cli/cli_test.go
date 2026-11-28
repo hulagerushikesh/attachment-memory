@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"attachment-memory/internal/config"
+	"attachment-memory/internal/hook"
 	"attachment-memory/internal/ojson"
 	"attachment-memory/internal/store"
 )
@@ -116,8 +117,11 @@ func TestSetupThenRemoveRestoresSettingsExactly(t *testing.T) {
 	if len(parsed.Hooks["SessionStart"]) != 2 || len(parsed.Hooks["Stop"]) != 2 {
 		t.Error("the user's own steps were not kept beside ours")
 	}
-	if len(parsed.Permissions.Allow) != 1 || parsed.Permissions.Allow[0] != allowRule {
-		t.Errorf("permission not added: %v", parsed.Permissions.Allow)
+	if len(parsed.Permissions.Allow) != 0 {
+		t.Errorf("setup should not touch the user's permission rules: %v", parsed.Permissions.Allow)
+	}
+	if !strings.Contains(string(after), `"matcher": "`+hook.ToolMatcher+`"`) {
+		t.Error("the tool-approval step is not limited to our own note tools")
 	}
 	if !strings.Contains(string(after), `"model": "opus"`) || strings.Index(string(after), `"attribution"`) > strings.Index(string(after), `"model"`) {
 		t.Error("the user's keys were reordered")
@@ -133,7 +137,7 @@ func TestSetupThenRemoveRestoresSettingsExactly(t *testing.T) {
 	// Running setup again must not add anything twice.
 	run("setup", "claude-code")
 	twice, _ := os.ReadFile(path)
-	if strings.Count(string(twice), hookArgs) != len(hookEvents) || strings.Count(string(twice), allowRule) != 1 {
+	if strings.Count(string(twice), hookArgs) != len(hookEvents) {
 		t.Error("setup twice duplicated entries")
 	}
 

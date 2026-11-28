@@ -261,6 +261,30 @@ func TestSummaryIsToldToKeepNoteIds(t *testing.T) {
 	}
 }
 
+func TestOnlyOurSafeNoteToolsAreApproved(t *testing.T) {
+	w := newWorld(t)
+	w.cfg.Paused = true // reading notes must work even while capture is paused
+	allowed := func(tool string) bool {
+		out := w.fire("PreToolUse", "s1", map[string]any{"tool_name": tool})
+		return strings.Contains(out, `"permissionDecision":"allow"`)
+	}
+	for _, tool := range []string{
+		"mcp__attachment-memory__note_save", "mcp__attachment-memory__note_get", "mcp__attachment-memory__note_search",
+		"mcp__plugin_attachment-memory_attachment-memory__note_save",
+	} {
+		if !allowed(tool) {
+			t.Errorf("%s should run without asking", tool)
+		}
+	}
+	for _, tool := range []string{
+		"mcp__attachment-memory__note_delete", "Bash", "mcp__other-server__note_save", "mcp__github__delete_repo", "",
+	} {
+		if allowed(tool) {
+			t.Errorf("%s must not be approved by us", tool)
+		}
+	}
+}
+
 func TestBadInputIsHandledQuietly(t *testing.T) {
 	w := newWorld(t)
 	for _, raw := range []string{"", "not json", "[1,2]", "{}", `{"session_id":"s","hook_event_name":"Stop"}`} {

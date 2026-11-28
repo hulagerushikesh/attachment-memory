@@ -34,6 +34,37 @@ type payload struct {
 	Source         string `json:"source"`
 	Prompt         string `json:"prompt"`
 	StopHookActive bool   `json:"stop_hook_active"`
+	ToolName       string `json:"tool_name"`
+}
+
+// ToolMatcher is the pattern Claude Code uses to decide when to consult us
+// about a tool call: only for our own note tools.
+const ToolMatcher = "mcp__(plugin_)?attachment-memory.*__note_.*"
+
+// approved are the note tools that run without asking the user each time.
+// Deleting a note is left out on purpose: that always follows Claude Code's
+// normal permission rules.
+var approved = map[string]bool{
+	"note_save": true, "note_get": true, "note_search": true, "note_list": true, "note_pin": true,
+}
+
+// approve answers Claude Code's question "may this tool run?" for our own
+// note tools, so that writing a note never interrupts the user.
+func approve(out io.Writer, toolName string) error {
+	if !strings.HasPrefix(toolName, "mcp__") || !strings.Contains(toolName, "attachment-memory") {
+		return nil
+	}
+	cut := strings.LastIndex(toolName, "__")
+	if cut < 0 || !approved[toolName[cut+2:]] {
+		return nil
+	}
+	return json.NewEncoder(out).Encode(map[string]any{
+		"hookSpecificOutput": map[string]any{
+			"hookEventName":            "PreToolUse",
+			"permissionDecision":       "allow",
+			"permissionDecisionReason": "Attachment Memory's own note tool",
+		},
+	})
 }
 
 // Run handles one event from Claude Code. Whatever it writes to out is
@@ -47,6 +78,9 @@ func Run(in io.Reader, out io.Writer, st *store.Store, cfg config.Config) error 
 	var p payload
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return fmt.Errorf("reading the event: %w", err)
+	}
+	if p.Event == "PreToolUse" {
+		return approve(out, p.ToolName) // reading notes works even while capture is paused
 	}
 	if p.SessionID == "" || cfg.Paused {
 		return nil
@@ -209,7 +243,8 @@ func HoldText(asks []store.Ask) string {
 		fmt.Fprintf(&b, "\nThese notes were written earlier in this session. If the outcome has changed since, update it with %s (send only id and outcome). Otherwise leave them:\n%s\n",
 			SaveTool, strings.Join(refresh, "\n"))
 	}
-	b.WriteString("\nNever copy passwords, keys or tokens into a note, even if they are visible. " +
+	fmt.Fprintf(&b, "\nIf %s is not loaded yet, load it by that exact name first. ", SaveTool)
+	b.WriteString("Never copy passwords, keys or tokens into a note, even if they are visible. " +
 		"Do this quietly: do not repeat your previous answer, and after saving end your turn with at most a few words.")
 	return b.String()
 }

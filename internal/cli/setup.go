@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"attachment-memory/internal/config"
+	"attachment-memory/internal/hook"
 	"attachment-memory/internal/ojson"
 	"attachment-memory/internal/store"
 )
@@ -22,8 +23,9 @@ const (
 	mcpName   = "attachment-memory"
 )
 
-// The moments at which Claude Code runs us.
-var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Stop", "PreCompact"}
+// The moments at which Claude Code runs us. PreToolUse is limited to our
+// own note tools, so that saving a note never asks the user for permission.
+var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Stop", "PreCompact", "PreToolUse"}
 
 func claudeDir() string {
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
@@ -125,12 +127,13 @@ func setup(args []string, out io.Writer) error {
 		list := ojson.Array()
 		list.Items = append(list.Items, entry)
 		group := ojson.Object()
+		if event == "PreToolUse" {
+			group.Set("matcher", ojson.String(hook.ToolMatcher))
+		}
 		group.Set("hooks", list)
 		groups := hooks.Ensure(event, true)
 		groups.Items = append(groups.Items, group)
 	}
-	allow := doc.Ensure("permissions", false).Ensure("allow", true)
-	allow.Items = append(allow.Items, ojson.String(allowRule))
 
 	if len(data) > 0 {
 		backup := path + ".before-attachment-memory-" + time.Now().Format("20060102-150405")
@@ -145,7 +148,7 @@ func setup(args []string, out io.Writer) error {
 	if err := writeFileAtomic(path, ojson.Marshal(doc)); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Added %d automatic steps and one permission to %s\n", len(hookEvents), path)
+	fmt.Fprintf(out, "Added %d automatic steps to %s\n", len(hookEvents), path)
 
 	if claude := findClaude(); claude != "" {
 		_ = exec.Command(claude, "mcp", "remove", "--scope", "user", mcpName).Run()
@@ -179,7 +182,7 @@ func remove(args []string, out io.Writer) error {
 			if err := writeFileAtomic(path, ojson.Marshal(doc)); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "Removed the automatic steps and the permission from %s\n", path)
+			fmt.Fprintf(out, "Removed the automatic steps from %s\n", path)
 		} else {
 			fmt.Fprintf(out, "Nothing of ours was found in %s\n", path)
 		}
