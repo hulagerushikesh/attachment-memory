@@ -1,0 +1,462 @@
+// Package cli is the command a person runs in a terminal.
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"attachment-memory/internal/config"
+	"attachment-memory/internal/hook"
+	"attachment-memory/internal/mcp"
+	"attachment-memory/internal/render"
+	"attachment-memory/internal/store"
+)
+
+const usage = `Attachment Memory ` + config.Version + ` — notes for what you paste into AI coding tools.
+
+Your notes
+  list [--all]                 Notes for this project (or every project)
+  show A-0042                  One note in full
+  search WORDS [--all]         Notes containing all the words
+  pin A-0042 | unpin A-0042    Keep a note from expiring, or let it expire
+  delete A-0042                Delete one note, its fingerprint and history
+  delete --folder DIR          Delete everything filed under a folder
+  delete --everything          Delete every note
+  export [--all] [--json] [--out FILE]
+                               Write notes out as readable text or data
+
+How it is doing
+  stats [--all]                Capture rate and other numbers
+  doctor                       Check that everything is connected
+
+Control
+  pause | resume               Stop or restart capturing
+  exclude DIR | include DIR    Never capture in a folder, or allow it again
+  setup claude-code            Connect to Claude Code
+  remove claude-code           Disconnect from Claude Code (notes are kept)
+
+Everything stays on this computer. Nothing is uploaded.
+`
+
+// Main runs one command and returns the process exit code.
+func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stdout, usage)
+		return 0
+	}
+	cmd, rest := args[0], args[1:]
+
+	// The two commands run by AI tools, not by people.
+	switch cmd {
+	case "hook":
+		runHook(rest, stdin, stdout)
+		return 0 // always: a fault here must never break a session
+	case "mcp":
+		st, err := store.Open(config.StorePath())
+		if err != nil {
+			fmt.Fprintln(stderr, "attachment-memory:", err)
+			return 1
+		}
+		defer st.Close()
+		cwd, _ := os.Getwd()
+		server := &mcp.Server{Store: st, Folder: config.ProjectFolder(cwd), Tool: os.Getenv("AM_TOOL")}
+		if err := server.Serve(stdin, stdout); err != nil {
+			return 1
+		}
+		return 0
+	case "help", "--help", "-h":
+		fmt.Fprint(stdout, usage)
+		return 0
+	case "version", "--version":
+		fmt.Fprintln(stdout, config.Version)
+		return 0
+	}
+
+	if err := run(cmd, rest, stdout); err != nil {
+		fmt.Fprintln(stderr, "attachment-memory:", err)
+		return 1
+	}
+	return 0
+}
+
+func runHook(args []string, stdin io.Reader, stdout io.Writer) {
+	defer func() {
+		if r := recover(); r != nil {
+			logError(fmt.Errorf("unexpected fault: %v", r))
+		}
+	}()
+	if len(args) == 0 || args[0] != "claude-code" {
+		return
+	}
+	st, err := store.Open(config.StorePath())
+	if err != nil {
+		logError(err)
+		return
+	}
+	defer st.Close()
+	if err := hook.Run(stdin, stdout, st, config.Load()); err != nil {
+		logError(err)
+	}
+}
+
+func logError(err error) {
+	_ = os.MkdirAll(config.Home(), 0o700)
+	file, openErr := os.OpenFile(filepath.Join(config.Home(), "errors.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if openErr != nil {
+		return
+	}
+	defer file.Close()
+	fmt.Fprintf(file, "%s %v\n", time.Now().Format(time.RFC3339), err)
+}
+
+// flags pulls --name options out of the arguments, wherever they appear.
+type flags struct {
+	bools  map[string]bool
+	values map[string]string
+	rest   []string
+}
+
+func parse(args []string, withValue ...string) flags {
+	f := flags{bools: map[string]bool{}, values: map[string]string{}}
+	takes := map[string]bool{}
+	for _, name := range withValue {
+		takes[name] = true
+	}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if !strings.HasPrefix(arg, "--") {
+			f.rest = append(f.rest, arg)
+			continue
+		}
+		name := strings.TrimPrefix(arg, "--")
+		if eq := strings.Index(name, "="); eq >= 0 {
+			f.values[name[:eq]] = name[eq+1:]
+			continue
+		}
+		if takes[name] && i+1 < len(args) {
+			f.values[name] = args[i+1]
+			i++
+			continue
+		}
+		f.bools[name] = true
+	}
+	return f
+}
+
+func here() string {
+	cwd, _ := os.Getwd()
+	return config.ProjectFolder(cwd)
+}
+
+func absFolder(dir string) string {
+	if strings.HasPrefix(dir, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			dir = home + dir[1:]
+		}
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return dir
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved
+	}
+	return abs
+}
+
+// scope is the folder to act on: "" for every project.
+func scope(f flags) string {
+	switch {
+	case f.bools["all"]:
+		return ""
+	case f.values["folder"] != "":
+		return absFolder(f.values["folder"])
+	default:
+		return here()
+	}
+}
+
+func scopeName(folder string) string {
+	if folder == "" {
+		return "every project"
+	}
+	return render.ShortFolder(folder)
+}
+
+func run(cmd string, args []string, out io.Writer) error {
+	switch cmd {
+	case "setup":
+		return setup(args, out)
+	case "remove":
+		return remove(args, out)
+	case "pause", "resume":
+		cfg := config.Load()
+		cfg.Paused = cmd == "pause"
+		if err := config.Save(cfg); err != nil {
+			return err
+		}
+		if cfg.Paused {
+			fmt.Fprintln(out, "Paused. Nothing will be captured until you run: attachment-memory resume")
+		} else {
+			fmt.Fprintln(out, "Capturing again.")
+		}
+		return nil
+	case "exclude", "include":
+		if len(args) != 1 {
+			return fmt.Errorf("usage: attachment-memory %s DIR", cmd)
+		}
+		dir := absFolder(args[0])
+		cfg := config.Load()
+		var kept []string
+		for _, ex := range cfg.Exclude {
+			if ex != dir {
+				kept = append(kept, ex)
+			}
+		}
+		if cmd == "exclude" {
+			kept = append(kept, dir)
+		}
+		cfg.Exclude = kept
+		if err := config.Save(cfg); err != nil {
+			return err
+		}
+		if cmd == "exclude" {
+			fmt.Fprintf(out, "Nothing will be captured in %s or the folders inside it.\nNotes already made there are kept. To remove them: attachment-memory delete --folder %s\n",
+				render.ShortFolder(dir), dir)
+		} else {
+			fmt.Fprintf(out, "Capturing in %s again.\n", render.ShortFolder(dir))
+		}
+		return nil
+	}
+
+	st, err := store.Open(config.StorePath())
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	switch cmd {
+	case "list":
+		f := parse(args, "folder")
+		folder := scope(f)
+		items, err := st.List(folder, !f.bools["unnoted"], 0)
+		if err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			fmt.Fprintf(out, "No notes for %s.\n", scopeName(folder))
+			return nil
+		}
+		fmt.Fprintf(out, "%d note(s) for %s:\n", len(items), scopeName(folder))
+		for _, it := range items {
+			line := render.IndexLine(it)
+			if !it.HasNote() {
+				line = fmt.Sprintf("%s · %s · %s · (no note) %s", it.Label(), it.LastSeen.Local().Format("2 Jan"), it.Kind, render.What(it))
+			}
+			if folder == "" {
+				line += "  [" + render.ShortFolder(it.Folder) + "]"
+			}
+			fmt.Fprintln(out, line)
+		}
+		return nil
+
+	case "show":
+		id, err := oneID(args)
+		if err != nil {
+			return err
+		}
+		item, err := st.Open(id, "user")
+		if err != nil {
+			return err
+		}
+		fmt.Fprint(out, render.Full(item))
+		return nil
+
+	case "search":
+		f := parse(args, "folder")
+		if len(f.rest) == 0 {
+			return errors.New("usage: attachment-memory search WORDS [--all]")
+		}
+		folder := scope(f)
+		items, err := st.Search(strings.Join(f.rest, " "), folder, 50)
+		if err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			fmt.Fprintf(out, "Nothing found in %s.\n", scopeName(folder))
+			return nil
+		}
+		for _, it := range items {
+			line := render.IndexLine(it)
+			if folder == "" {
+				line += "  [" + render.ShortFolder(it.Folder) + "]"
+			}
+			fmt.Fprintln(out, line)
+		}
+		return nil
+
+	case "pin", "unpin":
+		id, err := oneID(args)
+		if err != nil {
+			return err
+		}
+		if err := st.Pin(id, cmd == "pin"); err != nil {
+			return err
+		}
+		if cmd == "pin" {
+			fmt.Fprintf(out, "%s is pinned and will not expire.\n", store.Label(id))
+		} else {
+			fmt.Fprintf(out, "%s is no longer pinned.\n", store.Label(id))
+		}
+		return nil
+
+	case "delete":
+		f := parse(args, "folder")
+		switch {
+		case f.bools["everything"]:
+			n, err := st.DeleteFolder("")
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "Deleted all %d note(s), with their fingerprints and history.\n", n)
+		case f.values["folder"] != "":
+			dir := absFolder(f.values["folder"])
+			n, err := st.DeleteFolder(dir)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "Deleted %d note(s) filed under %s.\n", n, render.ShortFolder(dir))
+		default:
+			id, err := oneID(f.rest)
+			if err != nil {
+				return err
+			}
+			if err := st.Delete(id); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "Deleted %s, with its fingerprint and history.\n", store.Label(id))
+		}
+		return nil
+
+	case "export":
+		f := parse(args, "folder", "out")
+		items, err := st.List(scope(f), true, 0)
+		if err != nil {
+			return err
+		}
+		var data []byte
+		if f.bools["json"] {
+			data, err = json.MarshalIndent(exportRows(items), "", "  ")
+			if err != nil {
+				return err
+			}
+			data = append(data, '\n')
+		} else {
+			var b strings.Builder
+			fmt.Fprintf(&b, "# Attachment notes for %s\n\nExported %s. %d note(s).\n", scopeName(scope(f)),
+				time.Now().Format("2 Jan 2006 15:04"), len(items))
+			for _, it := range items {
+				b.WriteString("\n---\n\n")
+				b.WriteString(render.Full(it))
+			}
+			data = []byte(b.String())
+		}
+		if path := f.values["out"]; path != "" {
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "Wrote %d note(s) to %s\n", len(items), path)
+			return nil
+		}
+		_, err = out.Write(data)
+		return err
+
+	case "stats":
+		f := parse(args, "folder")
+		folder := scope(f)
+		stats, err := st.Stats(folder)
+		if err != nil {
+			return err
+		}
+		printStats(out, stats, folder, config.Load())
+		return nil
+
+	case "doctor":
+		return doctor(out, st)
+	}
+	return fmt.Errorf("unknown command %q. Run attachment-memory help", cmd)
+}
+
+func oneID(args []string) (int64, error) {
+	if len(args) != 1 {
+		return 0, errors.New("give one note id, like A-0042")
+	}
+	return store.ParseLabel(args[0])
+}
+
+type exportRow struct {
+	ID          string     `json:"id"`
+	Kind        string     `json:"kind"`
+	MediaType   string     `json:"media_type,omitempty"`
+	Name        string     `json:"name,omitempty"`
+	URL         string     `json:"url,omitempty"`
+	Bytes       int64      `json:"bytes,omitempty"`
+	Width       int        `json:"width,omitempty"`
+	Height      int        `json:"height,omitempty"`
+	Fingerprint string     `json:"fingerprint"`
+	Folder      string     `json:"folder"`
+	Title       string     `json:"title"`
+	Showed      string     `json:"showed"`
+	Details     string     `json:"details"`
+	Why         string     `json:"why"`
+	Outcome     string     `json:"outcome"`
+	Tool        string     `json:"tool,omitempty"`
+	Session     string     `json:"session,omitempty"`
+	FirstSeen   time.Time  `json:"first_seen"`
+	NoteUpdated *time.Time `json:"note_updated,omitempty"`
+	TimesSeen   int        `json:"times_seen"`
+	Pinned      bool       `json:"pinned"`
+}
+
+func exportRows(items []store.Item) []exportRow {
+	rows := make([]exportRow, 0, len(items))
+	for _, it := range items {
+		rows = append(rows, exportRow{
+			ID: it.Label(), Kind: it.Kind, MediaType: it.MediaType, Name: it.Name, URL: it.URL,
+			Bytes: it.Bytes, Width: it.Width, Height: it.Height, Fingerprint: it.Fingerprint, Folder: it.Folder,
+			Title: it.Title, Showed: it.Showed, Details: it.Details, Why: it.Why, Outcome: it.Outcome,
+			Tool: it.NoteTool, Session: it.NoteSession, FirstSeen: it.FirstSeen, NoteUpdated: it.NoteUpdated,
+			TimesSeen: it.TimesSeen, Pinned: it.Pinned,
+		})
+	}
+	return rows
+}
+
+func printStats(out io.Writer, st store.Stats, folder string, cfg config.Config) {
+	fmt.Fprintf(out, "Attachment Memory — %s\n", scopeName(folder))
+	if rate := st.CaptureRate(); rate < 0 {
+		fmt.Fprintln(out, "Capture rate: no attachments seen yet")
+	} else {
+		fmt.Fprintf(out, "Capture rate: %.0f%% (%d of %d attachments have a note)\n", rate, st.Noted, st.Spotted)
+	}
+	fmt.Fprintf(out, "Still being asked for: %d · Missed: %d\n", st.Waiting, st.Missed)
+	if st.Backlog > 0 {
+		fmt.Fprintf(out, "Already in sessions before install, not counted: %d\n", st.Backlog)
+	}
+	if st.Noted > 0 {
+		fmt.Fprintf(out, "Typical time from paste to note: %d s\n", st.MedianSeconds)
+	}
+	fmt.Fprintf(out, "Notes updated after arrival: %d\n", st.Updated)
+	fmt.Fprintf(out, "Notes opened again later: %d\n", st.Recalled)
+	fmt.Fprintf(out, "Secrets removed: %d · Expired: %d · Pinned: %d\n", st.SecretsRemoved, st.Expired, st.Pinned)
+	fmt.Fprintf(out, "Store size: %s of %d MB\n", render.Size(st.SizeBytes), cfg.MaxMB)
+	if cfg.Paused {
+		fmt.Fprintln(out, "Capture is PAUSED. Run: attachment-memory resume")
+	}
+}

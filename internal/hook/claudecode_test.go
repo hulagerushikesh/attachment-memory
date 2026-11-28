@@ -1,0 +1,297 @@
+package hook
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"attachment-memory/internal/config"
+	"attachment-memory/internal/store"
+	"attachment-memory/internal/testkit"
+)
+
+type world struct {
+	t      *testing.T
+	st     *store.Store
+	cfg    config.Config
+	now    time.Time
+	folder string
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	dir := t.TempDir()
+	folder := filepath.Join(dir, "project")
+	os.MkdirAll(filepath.Join(folder, ".git"), 0o700)
+	folder = config.ProjectFolder(folder)
+	st, err := store.Open(filepath.Join(dir, "home", "notes.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	w := &world{t: t, st: st, cfg: config.Default(), now: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC), folder: folder}
+	st.Now = func() time.Time { return w.now }
+	return w
+}
+
+func (w *world) record(session string) string {
+	return filepath.Join(filepath.Dir(w.folder), session+".jsonl")
+}
+
+// fire sends one event and returns what Claude Code would receive.
+func (w *world) fire(event, session string, extra map[string]any) string {
+	w.t.Helper()
+	payload := map[string]any{
+		"hook_event_name": event, "session_id": session, "cwd": w.folder, "transcript_path": w.record(session),
+	}
+	for k, v := range extra {
+		payload[k] = v
+	}
+	data, _ := json.Marshal(payload)
+	var out bytes.Buffer
+	if err := Run(bytes.NewReader(data), &out, w.st, w.cfg); err != nil {
+		w.t.Fatalf("%s: %v", event, err)
+	}
+	return out.String()
+}
+
+func (w *world) stamp() string { return w.now.Format(time.RFC3339) }
+
+// paste simulates the user sending a message with pictures.
+func (w *world) paste(session, text string, pictures ...[]byte) {
+	testkit.Append(w.t, w.record(session), testkit.UserLine(w.stamp(), text, pictures...))
+}
+
+func holdText(t *testing.T, out string) string {
+	t.Helper()
+	if out == "" {
+		return ""
+	}
+	var resp struct {
+		Decision string `json:"decision"`
+		Output   struct {
+			Event   string `json:"hookEventName"`
+			Context string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(out), &resp); err != nil {
+		t.Fatalf("the end-of-reply output is not JSON: %q", out)
+	}
+	if resp.Output.Event != "Stop" || resp.Decision != "" {
+		t.Fatalf("wrong shape for a quiet hold: %q", out)
+	}
+	return resp.Output.Context
+}
+
+func (w *world) onlyItem() store.Item {
+	w.t.Helper()
+	items, _ := w.st.List("", false, 0)
+	if len(items) != 1 {
+		w.t.Fatalf("%d items, want 1", len(items))
+	}
+	return items[0]
+}
+
+func TestTheWholeJourney(t *testing.T) {
+	w := newWorld(t)
+
+	// Session one: nothing to show yet.
+	if out := w.fire("SessionStart", "s1", map[string]any{"source": "startup"}); out != "" {
+		t.Fatalf("a first session should be given nothing, got %q", out)
+	}
+	w.fire("UserPromptSubmit", "s1", map[string]any{"prompt": "what is this error?"})
+	w.paste("s1", "what is this error?", testkit.PNG(1))
+
+	// End of reply: the assistant is sent back to write the note.
+	hold := holdText(t, w.fire("Stop", "s1", map[string]any{"stop_hook_active": false}))
+	item := w.onlyItem()
+	for _, want := range []string{item.Label(), SaveTool, "picture", "PNG", "40x30", "word for word", "Never copy passwords"} {
+		if !strings.Contains(hold, want) {
+			t.Errorf("hold text lacks %q:\n%s", want, hold)
+		}
+	}
+	// While it is writing, the next end-of-reply must not send it back again.
+	if out := w.fire("Stop", "s1", map[string]any{"stop_hook_active": true}); out != "" {
+		t.Fatalf("looped: %q", out)
+	}
+
+	if _, _, err := w.st.SaveNote(item.ID, store.Fields{
+		Title: "Disk quota error", Showed: "A red error dialog", Details: "ERROR 4471: disk quota exceeded on vol-7",
+		Why: "To find the cause", Outcome: "Quota raised to 50 GB",
+	}, Tool); err != nil {
+		t.Fatal(err)
+	}
+	if out := w.fire("Stop", "s1", nil); out != "" {
+		t.Fatalf("asked again after the note was saved: %q", out)
+	}
+
+	// A brand-new session in the same folder gets the list.
+	w.now = w.now.Add(24 * time.Hour)
+	index := w.fire("SessionStart", "s2", map[string]any{"source": "startup"})
+	for _, want := range []string{item.Label(), "Disk quota error", "Quota raised to 50 GB", "note_get"} {
+		if !strings.Contains(index, want) {
+			t.Errorf("returning list lacks %q:\n%s", want, index)
+		}
+	}
+	// After shortening, the list comes back again.
+	if again := w.fire("SessionStart", "s2", map[string]any{"source": "compact"}); !strings.Contains(again, item.Label()) {
+		t.Errorf("no list after shortening: %q", again)
+	}
+	// The same folder on the next prompt: no repeat.
+	if out := w.fire("UserPromptSubmit", "s2", map[string]any{"prompt": "hello"}); out != "" {
+		t.Errorf("list repeated on an ordinary prompt: %q", out)
+	}
+
+	// Another project sees nothing.
+	other := filepath.Join(filepath.Dir(w.folder), "other")
+	os.MkdirAll(other, 0o700)
+	if out := w.fire("SessionStart", "s3", map[string]any{"source": "startup", "cwd": other}); out != "" {
+		t.Errorf("another project was shown this project's notes: %q", out)
+	}
+	// ...until that session moves into this project.
+	if out := w.fire("UserPromptSubmit", "s3", map[string]any{"prompt": "go"}); !strings.Contains(out, item.Label()) {
+		t.Errorf("no list after moving into the project: %q", out)
+	}
+
+	stats, _ := w.st.Stats("")
+	if stats.CaptureRate() != 100 {
+		t.Errorf("capture rate %.0f, want 100: %+v", stats.CaptureRate(), stats)
+	}
+}
+
+func TestSamePictureInALaterSessionUpdatesTheSameNote(t *testing.T) {
+	w := newWorld(t)
+	pic := testkit.PNG(7)
+	w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
+	w.paste("s1", "first", pic)
+	w.fire("Stop", "s1", nil)
+	item := w.onlyItem()
+	w.st.SaveNote(item.ID, store.Fields{Title: "Mock-up", Details: "v1"}, Tool)
+
+	w.now = w.now.Add(time.Hour)
+	w.fire("SessionStart", "s2", map[string]any{"source": "startup"})
+	w.paste("s2", "again", pic)
+	hold := holdText(t, w.fire("Stop", "s2", nil))
+	if !strings.Contains(hold, "shared again") || !strings.Contains(hold, item.Label()) || !strings.Contains(hold, "Mock-up") {
+		t.Errorf("no update request for a re-shared picture:\n%s", hold)
+	}
+	if again := w.onlyItem(); again.TimesSeen != 2 {
+		t.Errorf("times seen %d, want 2", again.TimesSeen)
+	}
+}
+
+func TestPicturesAlreadyInASessionAreNotAskedAbout(t *testing.T) {
+	w := newWorld(t)
+	// The session has an hour-old picture in it before we ever see it.
+	testkit.Append(t, w.record("old"), testkit.UserLine(w.now.Add(-time.Hour).Format(time.RFC3339), "earlier", testkit.PNG(1)))
+	if out := w.fire("Stop", "old", nil); out != "" {
+		t.Fatalf("asked about a picture from before install: %q", out)
+	}
+	stats, _ := w.st.Stats("")
+	if stats.Backlog != 1 || stats.Spotted != 0 {
+		t.Errorf("stats = %+v", stats)
+	}
+	// A new picture in that same session is asked about.
+	w.paste("old", "new one", testkit.PNG(2))
+	if hold := holdText(t, w.fire("Stop", "old", nil)); !strings.Contains(hold, "no note yet") {
+		t.Errorf("a new picture in an old session was ignored: %q", hold)
+	}
+}
+
+func TestSeveralPicturesInOneMessageAreToldApart(t *testing.T) {
+	w := newWorld(t)
+	w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
+	w.paste("s1", "compare", testkit.PNG(1), testkit.PNG(2))
+	hold := holdText(t, w.fire("Stop", "s1", nil))
+	if !strings.Contains(hold, "attachment 1 of 2") || !strings.Contains(hold, "attachment 2 of 2") {
+		t.Errorf("pictures are not told apart:\n%s", hold)
+	}
+}
+
+func TestLinksAreCapturedAndCanBeSwitchedOff(t *testing.T) {
+	w := newWorld(t)
+	w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
+	w.fire("UserPromptSubmit", "s1", map[string]any{"prompt": "summarise https://example.com/guide please"})
+	hold := holdText(t, w.fire("Stop", "s1", nil))
+	if !strings.Contains(hold, "https://example.com/guide") || !strings.Contains(hold, "not opened") {
+		t.Errorf("link not asked about:\n%s", hold)
+	}
+
+	w2 := newWorld(t)
+	w2.cfg.Links = false
+	w2.fire("UserPromptSubmit", "s1", map[string]any{"prompt": "summarise https://example.com/guide please"})
+	if out := w2.fire("Stop", "s1", nil); out != "" {
+		t.Errorf("link captured while switched off: %q", out)
+	}
+}
+
+func TestPausedAndExcludedLeaveNoTrace(t *testing.T) {
+	for name, change := range map[string]func(*world){
+		"paused":   func(w *world) { w.cfg.Paused = true },
+		"excluded": func(w *world) { w.cfg.Exclude = []string{filepath.Dir(w.folder)} },
+	} {
+		w := newWorld(t)
+		change(w)
+		w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
+		w.paste("s1", "secret work", testkit.PNG(1))
+		if out := w.fire("Stop", "s1", nil); out != "" {
+			t.Errorf("%s: produced output %q", name, out)
+		}
+		if items, _ := w.st.List("", false, 0); len(items) != 0 {
+			t.Errorf("%s: %d attachments were recorded", name, len(items))
+		}
+	}
+}
+
+func TestSummaryIsToldToKeepNoteIds(t *testing.T) {
+	w := newWorld(t)
+	w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
+	if out := w.fire("PreCompact", "s1", map[string]any{"trigger": "auto"}); out != "" {
+		t.Errorf("a session with no notes should add nothing to the summary: %q", out)
+	}
+	w.paste("s1", "x", testkit.PNG(1))
+	w.fire("Stop", "s1", nil)
+	w.st.SaveNote(w.onlyItem().ID, store.Fields{Title: "T", Details: "D"}, Tool)
+	if out := w.fire("PreCompact", "s1", map[string]any{"trigger": "auto"}); !strings.Contains(out, "A-0042") {
+		t.Errorf("summary instruction missing: %q", out)
+	}
+}
+
+func TestBadInputIsHandledQuietly(t *testing.T) {
+	w := newWorld(t)
+	for _, raw := range []string{"", "not json", "[1,2]", "{}", `{"session_id":"s","hook_event_name":"Stop"}`} {
+		var out bytes.Buffer
+		_ = Run(strings.NewReader(raw), &out, w.st, w.cfg) // an error is fine; a crash or output is not
+		if out.Len() != 0 {
+			t.Errorf("input %q produced output %q", raw, out.String())
+		}
+	}
+}
+
+func TestListStaysWithinItsBudget(t *testing.T) {
+	w := newWorld(t)
+	w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
+	for i := 0; i < 40; i++ {
+		w.now = w.now.Add(time.Minute)
+		w.paste("s1", "x", testkit.PNG(i))
+		w.fire("Stop", "s1", map[string]any{"stop_hook_active": true})
+	}
+	items, _ := w.st.List("", false, 0)
+	for _, it := range items {
+		w.st.SaveNote(it.ID, store.Fields{Title: strings.Repeat("long title ", 30), Details: "d", Outcome: strings.Repeat("long outcome ", 30)}, Tool)
+	}
+	index := w.fire("SessionStart", "s2", map[string]any{"source": "startup"})
+	if lines := strings.Count(index, "\nA-"); lines > w.cfg.IndexLines {
+		t.Errorf("%d notes listed, limit %d", lines, w.cfg.IndexLines)
+	}
+	if len(index) > 3000 {
+		t.Errorf("list is %d characters", len(index))
+	}
+	if !strings.Contains(index, "of 40") {
+		t.Errorf("list does not say how many notes exist:\n%s", index[:200])
+	}
+}

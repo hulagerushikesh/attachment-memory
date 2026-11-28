@@ -1,0 +1,190 @@
+// Package spotter finds the attachments a user shared, by reading the
+// session record an AI tool keeps on disk. It never keeps the attachment
+// itself: only a fingerprint, type and size.
+package spotter
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"image"
+	_ "image/gif"  // read picture sizes
+	_ "image/jpeg" // read picture sizes
+	_ "image/png"  // read picture sizes
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"attachment-memory/internal/store"
+
+	_ "golang.org/x/image/webp" // read picture sizes
+)
+
+// maxHashFile is the largest referenced file we will read to fingerprint.
+const maxHashFile = 64 << 20
+
+type ccLine struct {
+	Type             string `json:"type"`
+	IsSidechain      bool   `json:"isSidechain"`
+	IsCompactSummary bool   `json:"isCompactSummary"`
+	Timestamp        string `json:"timestamp"`
+	Message          struct {
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
+	Attachment *struct {
+		Type     string `json:"type"`
+		Filename string `json:"filename"`
+		FileSize int64  `json:"fileSize"`
+	} `json:"attachment"`
+}
+
+type ccBlock struct {
+	Type   string `json:"type"`
+	Title  string `json:"title"`
+	Source struct {
+		Type      string `json:"type"`
+		MediaType string `json:"media_type"`
+		Data      string `json:"data"`
+		URL       string `json:"url"`
+		FileID    string `json:"file_id"`
+	} `json:"source"`
+}
+
+// ScanClaudeCode reads a Claude Code session record from offset and returns
+// the attachments the user shared in the new part, with the offset to
+// resume from next time. A half-written last line is left for next time.
+// Screenshots the assistant took itself are tool results and are skipped.
+func ScanClaudeCode(path string, offset int64) ([]store.Spotted, int64, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, offset, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, offset, err
+	}
+	if offset > info.Size() {
+		offset = 0 // the record was rewritten; start again
+	}
+	if _, err := file.Seek(offset, io.SeekStart); err != nil {
+		return nil, offset, err
+	}
+
+	var found []store.Spotted
+	reader := bufio.NewReaderSize(file, 1<<20)
+	for {
+		raw, err := reader.ReadBytes('\n')
+		if len(raw) == 0 || raw[len(raw)-1] != '\n' {
+			break // end of file, or a line still being written
+		}
+		offset += int64(len(raw))
+		if interesting(raw) {
+			found = append(found, parseClaudeCodeLine(raw)...)
+		}
+		if err != nil {
+			break
+		}
+	}
+	return found, offset, nil
+}
+
+func interesting(raw []byte) bool {
+	return bytes.Contains(raw, []byte(`"image"`)) ||
+		bytes.Contains(raw, []byte(`"document"`)) ||
+		bytes.Contains(raw, []byte(`"pdf_reference"`))
+}
+
+func parseClaudeCodeLine(raw []byte) []store.Spotted {
+	var line ccLine
+	if json.Unmarshal(raw, &line) != nil || line.IsSidechain || line.IsCompactSummary {
+		return nil
+	}
+
+	if line.Type == "attachment" && line.Attachment != nil && line.Attachment.Type == "pdf_reference" {
+		name := line.Attachment.Filename
+		return []store.Spotted{{
+			Kind:        "document",
+			MediaType:   "application/pdf",
+			Fingerprint: fileFingerprint(name, line.Attachment.FileSize),
+			Name:        filepath.Base(name),
+			Bytes:       line.Attachment.FileSize,
+			MessageTime: line.Timestamp,
+			Position:    1,
+		}}
+	}
+
+	if line.Type != "user" {
+		return nil
+	}
+	var blocks []ccBlock
+	if json.Unmarshal(line.Message.Content, &blocks) != nil {
+		return nil // plain-text message
+	}
+	var found []store.Spotted
+	position := 0
+	for _, block := range blocks {
+		if block.Type != "image" && block.Type != "document" {
+			continue // includes tool results, which hold the assistant's own screenshots
+		}
+		position++
+		sp := store.Spotted{
+			Kind:        "picture",
+			MediaType:   block.Source.MediaType,
+			Name:        block.Title,
+			MessageTime: line.Timestamp,
+			Position:    position,
+		}
+		if block.Type == "document" {
+			sp.Kind = "document"
+		}
+		switch {
+		case block.Source.Data != "":
+			data, err := base64.StdEncoding.DecodeString(block.Source.Data)
+			if err != nil {
+				data = []byte(block.Source.Data)
+			}
+			sp.Fingerprint = hashBytes(data)
+			sp.Bytes = int64(len(data))
+			if sp.Kind == "picture" {
+				if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
+					sp.Width, sp.Height = cfg.Width, cfg.Height
+				}
+			}
+		case block.Source.URL != "":
+			sp.URL = block.Source.URL
+			sp.Fingerprint = hashBytes([]byte("url:" + block.Source.URL))
+		case block.Source.FileID != "":
+			sp.Fingerprint = hashBytes([]byte("file:" + block.Source.FileID))
+		default:
+			continue
+		}
+		found = append(found, sp)
+	}
+	return found
+}
+
+func hashBytes(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// fileFingerprint hashes a referenced file's contents when it can be read,
+// and falls back to its name and size when it cannot.
+func fileFingerprint(path string, size int64) string {
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() <= maxHashFile {
+		if file, err := os.Open(path); err == nil {
+			defer file.Close()
+			hash := sha256.New()
+			if _, err := io.Copy(hash, file); err == nil {
+				return hex.EncodeToString(hash.Sum(nil))
+			}
+		}
+	}
+	return hashBytes([]byte("ref:" + strings.ToLower(filepath.Base(path)) + ":" + strconv.FormatInt(size, 10)))
+}

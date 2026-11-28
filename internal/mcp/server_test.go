@@ -1,0 +1,207 @@
+package mcp
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"attachment-memory/internal/store"
+)
+
+type client struct {
+	t      *testing.T
+	server *Server
+	nextID int
+}
+
+func newClient(t *testing.T) *client {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "notes.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return &client{t: t, server: &Server{Store: st, Folder: "/p/a", Tool: "test"}}
+}
+
+// send runs requests through the server exactly as an AI tool would.
+func (c *client) send(lines ...string) []map[string]any {
+	c.t.Helper()
+	var out bytes.Buffer
+	if err := c.server.Serve(strings.NewReader(strings.Join(lines, "\n")+"\n"), &out); err != nil {
+		c.t.Fatal(err)
+	}
+	var responses []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var resp map[string]any
+		if err := json.Unmarshal([]byte(line), &resp); err != nil {
+			c.t.Fatalf("response is not one JSON object per line: %q", line)
+		}
+		responses = append(responses, resp)
+	}
+	return responses
+}
+
+// call uses one tool and returns its text and whether it reported an error.
+func (c *client) call(tool string, arguments map[string]any) (string, bool) {
+	c.t.Helper()
+	c.nextID++
+	params, _ := json.Marshal(map[string]any{"name": tool, "arguments": arguments})
+	resp := c.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":%s}`, c.nextID, params))
+	if len(resp) != 1 {
+		c.t.Fatalf("%d responses to one call", len(resp))
+	}
+	result, _ := resp[0]["result"].(map[string]any)
+	if result == nil {
+		c.t.Fatalf("no result: %v", resp[0])
+	}
+	content := result["content"].([]any)[0].(map[string]any)
+	isError, _ := result["isError"].(bool)
+	return content["text"].(string), isError
+}
+
+func (c *client) spot(fp, folder string) store.Item {
+	c.t.Helper()
+	c.server.Store.GetSession("s1", "test")
+	item, _, err := c.server.Store.RecordSighting(store.Spotted{
+		Kind: "picture", MediaType: "image/png", Fingerprint: fp, Bytes: 2048, Width: 800, Height: 600,
+		MessageTime: "2026-11-28T10:00:00Z", Position: 1,
+	}, folder, "s1", "test", false)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return item
+}
+
+func TestHandshakeAndToolList(t *testing.T) {
+	c := newClient(t)
+	resp := c.send(
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"Claude Code","version":"2"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"ping"}`,
+		`{"jsonrpc":"2.0","id":4,"method":"resources/list"}`,
+	)
+	if len(resp) != 4 {
+		t.Fatalf("%d responses, want 4 (a notification gets none)", len(resp))
+	}
+	init := resp[0]["result"].(map[string]any)
+	if init["protocolVersion"] != "2025-03-26" {
+		t.Errorf("did not agree to the client's protocol version: %v", init["protocolVersion"])
+	}
+	if !strings.Contains(init["instructions"].(string), "note_search") {
+		t.Error("no instructions for the assistant")
+	}
+	listed := resp[1]["result"].(map[string]any)["tools"].([]any)
+	names := map[string]bool{}
+	for _, entry := range listed {
+		tool := entry.(map[string]any)
+		names[tool["name"].(string)] = true
+		if tool["inputSchema"].(map[string]any)["type"] != "object" {
+			t.Errorf("%v has no object schema", tool["name"])
+		}
+	}
+	for _, want := range []string{"note_save", "note_get", "note_search", "note_list", "note_pin", "note_delete"} {
+		if !names[want] {
+			t.Errorf("tool %s is missing", want)
+		}
+	}
+	if resp[3]["error"] == nil {
+		t.Error("an unknown method should be refused, not ignored")
+	}
+}
+
+func TestSaveReadSearchThroughTheTools(t *testing.T) {
+	c := newClient(t)
+	item := c.spot("fp1", "/p/a")
+	other := c.spot("fp2", "/p/b")
+
+	text, isErr := c.call("note_save", map[string]any{
+		"id": item.Label(), "title": "Disk quota error", "showed": "A red dialog",
+		"details": "ERROR 4471: disk quota exceeded on vol-7. token: sk-live-abcdefghijklmnop123456",
+		"why":     "To find the cause", "outcome": "Investigating",
+	})
+	if isErr || !strings.Contains(text, "saved") || !strings.Contains(text, "secret") {
+		t.Fatalf("save: %q (error=%v)", text, isErr)
+	}
+	c.call("note_save", map[string]any{"id": other.Label(), "title": "Other project", "details": "ERROR 4471 too"})
+
+	text, _ = c.call("note_save", map[string]any{"id": item.Label(), "outcome": "Quota raised to 50 GB"})
+	if !strings.Contains(text, "updated") {
+		t.Errorf("update: %q", text)
+	}
+
+	full, _ := c.call("note_get", map[string]any{"id": item.Label()})
+	for _, want := range []string{"ERROR 4471", "vol-7", "Quota raised to 50 GB", "A red dialog", "800x600", "[secret removed]"} {
+		if !strings.Contains(full, want) {
+			t.Errorf("full note lacks %q:\n%s", want, full)
+		}
+	}
+	if strings.Contains(full, "abcdefghijklmnop") {
+		t.Errorf("secret came back out:\n%s", full)
+	}
+
+	here, _ := c.call("note_search", map[string]any{"query": "4471"})
+	if !strings.Contains(here, item.Label()) || strings.Contains(here, other.Label()) {
+		t.Errorf("project search should find only this project's note:\n%s", here)
+	}
+	everywhere, _ := c.call("note_search", map[string]any{"query": "4471", "all_projects": true})
+	if !strings.Contains(everywhere, item.Label()) || !strings.Contains(everywhere, other.Label()) {
+		t.Errorf("search of every project should find both:\n%s", everywhere)
+	}
+	nothing, _ := c.call("note_search", map[string]any{"query": "zebra"})
+	if !strings.Contains(nothing, "No attachment notes") || !strings.Contains(nothing, "all_projects") {
+		t.Errorf("empty search should say so and suggest searching wider: %q", nothing)
+	}
+	listed, _ := c.call("note_list", map[string]any{})
+	if !strings.Contains(listed, "Disk quota error") || strings.Contains(listed, "Other project") {
+		t.Errorf("list: %s", listed)
+	}
+}
+
+func TestPinDeleteAndMistakes(t *testing.T) {
+	c := newClient(t)
+	item := c.spot("fp1", "/p/a")
+	c.call("note_save", map[string]any{"id": item.Label(), "title": "T", "details": "D"})
+
+	if text, isErr := c.call("note_pin", map[string]any{"id": item.Label()}); isErr || !strings.Contains(text, "pinned") {
+		t.Errorf("pin: %q", text)
+	}
+	if got, _ := c.server.Store.Get(item.ID); !got.Pinned {
+		t.Error("not pinned")
+	}
+	if text, isErr := c.call("note_delete", map[string]any{"id": item.Label()}); isErr || !strings.Contains(text, "deleted") {
+		t.Errorf("delete: %q", text)
+	}
+	for name, arguments := range map[string]map[string]any{
+		"note_get":    {"id": item.Label()},
+		"note_save":   {"title": "no id and no url"},
+		"note_pin":    {"id": "nonsense"},
+		"no_such_one": {},
+	} {
+		if text, isErr := c.call(name, arguments); !isErr {
+			t.Errorf("%s should report an error, got %q", name, text)
+		}
+	}
+}
+
+func TestRecordingALinkWithoutAnId(t *testing.T) {
+	c := newClient(t)
+	text, isErr := c.call("note_save", map[string]any{
+		"url": "https://example.com/guide", "title": "Setup guide", "showed": "Install steps",
+		"details": "Needs Go 1.24 or later", "outcome": "Used steps 1 to 3",
+	})
+	if isErr || !strings.Contains(text, "saved") {
+		t.Fatalf("save by url: %q", text)
+	}
+	listed, _ := c.call("note_list", map[string]any{})
+	if !strings.Contains(listed, "Setup guide") || !strings.Contains(listed, "link") {
+		t.Errorf("link note not listed: %s", listed)
+	}
+}
