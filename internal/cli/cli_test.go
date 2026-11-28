@@ -268,6 +268,30 @@ func TestHookCommandNeverFailsTheSession(t *testing.T) {
 	}
 }
 
+func TestSavingANoteFromAShell(t *testing.T) {
+	_, run := sandbox(t)
+	item := seed(t)
+	save := func(input string, args ...string) (string, int) {
+		var out bytes.Buffer
+		code := Main(append([]string{"save"}, args...), strings.NewReader(input), &out, &out)
+		return out.String(), code
+	}
+	out, code := save(`{"outcome":"Fixed. password: hunter2hunter2"}`, item.Label())
+	if code != 0 || !strings.Contains(out, "updated") {
+		t.Fatalf("save from a shell failed: %s", out)
+	}
+	shown, _ := run("show", item.Label())
+	if !strings.Contains(shown, "Fixed.") || strings.Contains(shown, "hunter2") || !strings.Contains(shown, "ERROR 4471") {
+		t.Errorf("the shell path must update, keep other fields and remove secrets:\n%s", shown)
+	}
+	if out, code := save("not json", item.Label()); code == 0 {
+		t.Errorf("bad input accepted: %s", out)
+	}
+	if out, code := save(`{"title":"x"}`, "A-9999"); code == 0 {
+		t.Errorf("unknown id accepted: %s", out)
+	}
+}
+
 func TestDoctorReportsWhatIsMissing(t *testing.T) {
 	_, run := sandbox(t)
 	out, code := run("doctor")

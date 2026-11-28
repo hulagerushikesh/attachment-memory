@@ -78,6 +78,19 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	if cmd == "save" {
+		st, err := store.Open(config.StorePath())
+		if err == nil {
+			defer st.Close()
+			err = saveFromShell(rest, stdin, stdout, st)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "attachment-memory:", err)
+			return 1
+		}
+		return 0
+	}
+
 	if err := run(cmd, rest, stdout); err != nil {
 		fmt.Fprintln(stderr, "attachment-memory:", err)
 		return 1
@@ -100,9 +113,41 @@ func runHook(args []string, stdin io.Reader, stdout io.Writer) {
 		return
 	}
 	defer st.Close()
+	hook.Bin, _ = selfPath()
 	if err := hook.Run(stdin, stdout, st, config.Load()); err != nil {
 		logError(err)
 	}
+}
+
+// saveFromShell writes a note from JSON on standard input. It is the
+// fallback the assistant uses when the note tools are not loaded.
+func saveFromShell(args []string, stdin io.Reader, out io.Writer, st *store.Store) error {
+	id, err := oneID(args)
+	if err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+	if err != nil {
+		return err
+	}
+	var fields struct {
+		Title, Showed, Details, Why, Outcome string
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return fmt.Errorf("the note must be one JSON object on standard input with title, showed, details, why and outcome: %v", err)
+	}
+	item, created, err := st.SaveNote(id, store.Fields{
+		Title: fields.Title, Showed: fields.Showed, Details: fields.Details, Why: fields.Why, Outcome: fields.Outcome,
+	}, hook.Tool+"-shell")
+	if err != nil {
+		return err
+	}
+	verb := "updated"
+	if created {
+		verb = "saved"
+	}
+	fmt.Fprintf(out, "Note %s %s.\n", item.Label(), verb)
+	return nil
 }
 
 func logError(err error) {

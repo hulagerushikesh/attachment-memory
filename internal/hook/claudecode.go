@@ -22,6 +22,11 @@ const Tool = "claude-code"
 // SaveTool is what the assistant calls to write a note.
 const SaveTool = "mcp__attachment-memory__note_save"
 
+// Bin is the path of the installed program. When set, the assistant is told
+// how to save a note from a shell if the note tools are not loaded in its
+// session, for example a session that was already open at install time.
+var Bin string
+
 // backlogMargin: an attachment sent this long before we first saw the
 // session was already there when we arrived, and is not asked about.
 const backlogMargin = 2 * time.Minute
@@ -244,6 +249,10 @@ func HoldText(asks []store.Ask) string {
 			SaveTool, strings.Join(refresh, "\n"))
 	}
 	fmt.Fprintf(&b, "\nIf %s is not loaded yet, load it by that exact name first. ", SaveTool)
+	if Bin != "" {
+		fmt.Fprintf(&b, "Only if that tool does not exist in this session, save each note from a shell instead, "+
+			"passing the same fields as one JSON object on standard input: %q save A-0000\n", Bin)
+	}
 	b.WriteString("Never copy passwords, keys or tokens into a note, even if they are visible. " +
 		"Do this quietly: do not repeat your previous answer, and after saving end your turn with at most a few words.")
 	return b.String()

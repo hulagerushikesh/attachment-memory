@@ -1,7 +1,9 @@
 # Attachment Memory — product design
 
-Status on 28 Nov 2026: product design complete. The facts it rests on are
-proven on Claude Code. The product itself is not built yet.
+Status on 28 Nov 2026: release 0.1 is built, passes the full proof against
+real Claude Code, and is installed on the author's laptop. The week of real
+use has started; the capture-rate report is due after 5 Dec 2026. Nothing is
+published yet.
 
 ## 1. The product in one paragraph
 
@@ -242,7 +244,21 @@ of the privacy promise and it is accepted.
 
 Build order inside 0.1, each step ending in passing tests and a commit:
 store and secret check → spotter → note tools, hold and returning list →
-user command → install and remove → the week of real use.
+user command → install and remove → the week of real use. All but the last
+are done.
+
+Two things changed while building, both for the better:
+
+- The note tools are approved by our own step, limited to our own tools,
+  instead of by editing the user's permission rules. Deleting a note is
+  left out, so it always follows the user's normal permission rules.
+- If the note tools are not loaded in a session, for example one that was
+  already open at install time, the assistant is told how to save the note
+  through the command instead, so the note is not lost.
+
+One thing is still unknown: whether the desktop app loads the note tools the
+same way VS Code and the terminal do. The fallback above covers it either
+way, and the week of real use will show which path is taken.
 
 ## 15. Risks
 
