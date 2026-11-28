@@ -1,8 +1,11 @@
 {
   "mcpServers": {
     "notes": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/attachment-memory",
-      "args": ["mcp"]
+      "command": "sh",
+      "args": [
+        "-c",
+        "if [ -n \"${CLAUDE_PLUGIN_ROOT}\" ]; then exec \"${CLAUDE_PLUGIN_ROOT}/scripts/attachment-memory\" mcp; fi; l=''; for d in \"$HOME\"/.codex/plugins/cache/attachment-memory/attachment-memory/*; do [ -x \"$d/scripts/attachment-memory\" ] && l=\"$d/scripts/attachment-memory\"; done; [ -n \"$l\" ] || { echo 'attachment-memory: plugin files not found' >&2; exit 1; }; exec \"$l\" mcp"
+      ]
     }
   }
 }

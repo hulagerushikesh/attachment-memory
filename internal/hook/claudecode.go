@@ -14,12 +14,28 @@ import (
 
 	"attachment-memory/internal/config"
 	"attachment-memory/internal/render"
+	"attachment-memory/internal/secrets"
 	"attachment-memory/internal/spotter"
 	"attachment-memory/internal/store"
 )
 
 // Tool is the name recorded against notes written through this adapter.
-const Tool = "claude-code"
+var Tool = "claude-code"
+
+// Codex switches the adapter to Codex: its session record, and the shapes
+// Codex expects back from these steps. Codex runs the same plugin steps as
+// Claude Code, with a few differences in what it accepts.
+var Codex bool
+
+// UseCodex prepares the adapter for Codex.
+func UseCodex() {
+	Codex = true
+	Tool = "codex"
+	SaveTool = CodexSaveTool
+}
+
+// CodexSaveTool is how the assistant in Codex sees the save tool.
+const CodexSaveTool = "mcp__notes__note_save"
 
 // The name of the save tool depends on how the program was installed:
 // through the user's settings, or as a Claude Code plugin, where Claude Code
@@ -50,7 +66,18 @@ type payload struct {
 	Prompt         string `json:"prompt"`
 	StopHookActive bool   `json:"stop_hook_active"`
 	ToolName       string `json:"tool_name"`
+	// LastReply is the assistant's finished answer, which Codex sends at the
+	// end of a reply.
+	LastReply string `json:"last_assistant_message"`
 }
+
+// codexPromptKey keeps the latest user message in Codex, secrets removed, so
+// that a note can be drafted from it when the reply ends.
+const codexPromptKey = "codex_last_prompt"
+
+// DraftTool is recorded against notes drafted by this program rather than
+// written by the assistant.
+const DraftTool = "codex-draft"
 
 // ToolMatcher is the pattern Claude Code uses to decide when to consult us
 // about a tool call: only for our own note tools.
@@ -63,15 +90,32 @@ var approved = map[string]bool{
 	"note_save": true, "note_get": true, "note_search": true, "note_list": true, "note_pin": true,
 }
 
-// approve answers Claude Code's question "may this tool run?" for our own
-// note tools, so that writing a note never interrupts the user.
-func approve(out io.Writer, toolName string) error {
-	if !strings.HasPrefix(toolName, "mcp__") || !strings.Contains(toolName, "attachment-memory") {
-		return nil
+// ours says whether a tool name is one of our safe note tools. Claude Code
+// includes the plugin name in it; Codex names it by server only.
+func ours(toolName string) bool {
+	if !strings.HasPrefix(toolName, "mcp__") {
+		return false
+	}
+	if !strings.Contains(toolName, "attachment-memory") && !strings.HasPrefix(toolName, "mcp__notes__") {
+		return false
 	}
 	cut := strings.LastIndex(toolName, "__")
-	if cut < 0 || !approved[toolName[cut+2:]] {
+	return cut >= 0 && approved[toolName[cut+2:]]
+}
+
+// approve answers the question "may this tool run?" for our own note
+// tools, so that writing a note never interrupts the user.
+func approve(out io.Writer, event, toolName string) error {
+	if !ours(toolName) {
 		return nil
+	}
+	if event == "PermissionRequest" {
+		return json.NewEncoder(out).Encode(map[string]any{
+			"hookSpecificOutput": map[string]any{
+				"hookEventName": "PermissionRequest",
+				"decision":      map[string]any{"behavior": "allow"},
+			},
+		})
 	}
 	return json.NewEncoder(out).Encode(map[string]any{
 		"hookSpecificOutput": map[string]any{
@@ -94,8 +138,11 @@ func Run(in io.Reader, out io.Writer, st *store.Store, cfg config.Config) error 
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return fmt.Errorf("reading the event: %w", err)
 	}
-	if p.Event == "PreToolUse" {
-		return approve(out, p.ToolName) // reading notes works even while capture is paused
+	if p.Event == "PreToolUse" && Codex {
+		return nil // Codex approves through PermissionRequest; a bare "allow" here is an error to it
+	}
+	if p.Event == "PreToolUse" || p.Event == "PermissionRequest" {
+		return approve(out, p.Event, p.ToolName) // reading notes works even while capture is paused
 	}
 	if p.SessionID == "" || cfg.Paused {
 		return nil
@@ -124,12 +171,20 @@ func Run(in io.Reader, out io.Writer, st *store.Store, cfg config.Config) error 
 				_, _, _ = st.RecordSighting(link, folder, sess.ID, Tool, false)
 			}
 		}
+		if Codex {
+			kept, _ := secrets.Scrub(p.Prompt)
+			st.SetMeta(codexPromptKey, sess.ID+"\n"+kept)
+			return codexPrompt(out, st, cfg, sess, folder)
+		}
 		if sess.IndexFolder != folder {
 			return giveIndex(out, st, cfg, sess.ID, folder, "folder")
 		}
 	case "Stop":
 		return endOfReply(out, st, cfg, sess, p)
 	case "PreCompact":
+		if Codex {
+			return nil // Codex does not take summary instructions; the list returns after shortening
+		}
 		if st.SessionHasNotes(sess.ID) {
 			// Claude Code uses this text as instructions for its summary.
 			fmt.Fprint(out, "Keep every attachment note id mentioned in this conversation (they look like A-0042), "+
@@ -139,12 +194,55 @@ func Run(in io.Reader, out io.Writer, st *store.Store, cfg config.Config) error 
 	return nil
 }
 
+// codexPrompt runs when the user sends a message in Codex. Codex has already
+// written that message, attachments included, to its record, so the request
+// to save a note can travel with the message itself. The assistant then
+// saves it as part of answering, which it does far more reliably than when
+// asked again after it has finished. The end-of-reply request stays as the
+// fallback.
+func codexPrompt(out io.Writer, st *store.Store, cfg config.Config, sess store.Session, folder string) error {
+	var b strings.Builder
+	if sess.IndexFolder != folder {
+		if err := giveIndex(&b, st, cfg, sess.ID, folder, "folder"); err != nil {
+			return err
+		}
+	}
+	asks, err := st.Pending(sess.ID, sess.Replies, false, cfg.RefreshEvery)
+	if err != nil {
+		return err
+	}
+	var fresh []store.Ask
+	for _, a := range asks {
+		if a.Reason == "new" {
+			fresh = append(fresh, a)
+		}
+	}
+	if len(fresh) > 0 {
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString("This message comes with attachments. Answer the user as usual, and in the same turn do this:\n")
+		b.WriteString(HoldText(fresh))
+		st.Event("asked_with_prompt", sess.ID, fresh[0].Item.ID, "")
+	}
+	if b.Len() == 0 {
+		return nil
+	}
+	return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]any{
+		"hookEventName": "UserPromptSubmit", "additionalContext": b.String(),
+	}})
+}
+
 // spot reads the new part of the session record and registers what it finds.
 func spot(st *store.Store, sess *store.Session, p payload, folder string) {
 	if p.TranscriptPath == "" {
 		return
 	}
-	found, offset, err := spotter.ScanClaudeCode(p.TranscriptPath, sess.ScanOffset)
+	scan := spotter.ScanClaudeCode
+	if Codex {
+		scan = spotter.ScanCodex
+	}
+	found, offset, err := scan(p.TranscriptPath, sess.ScanOffset)
 	if err != nil {
 		return // no record yet, which is normal at session start
 	}
@@ -226,6 +324,13 @@ func endOfReply(out io.Writer, st *store.Store, cfg config.Config, sess store.Se
 		return err
 	}
 	st.MarkAsked(sess.ID, replies, asks)
+	if Codex {
+		// Sending Codex back after its reply was tried and failed: in real
+		// runs its assistant answered "No note was saved." instead of saving,
+		// and that line showed up in the chat. So the draft is kept quietly.
+		draftNotes(st, sess.ID, p.LastReply, asks)
+		return nil
+	}
 	response := map[string]any{
 		"hookSpecificOutput": map[string]any{
 			"hookEventName":     "Stop",
@@ -233,6 +338,55 @@ func endOfReply(out io.Writer, st *store.Store, cfg config.Config, sess store.Se
 		},
 	}
 	return json.NewEncoder(out).Encode(response)
+}
+
+// draftNotes writes a note itself for each new attachment the assistant did
+// not note during its reply. In Codex, asking the assistant again after it
+// has finished proved unreliable, and the extra turn shows up in the chat.
+// The draft is built from the user's message and the assistant's answer,
+// which between them usually hold what the attachment showed and what was
+// decided. Secrets are removed on the way in, as for every note. If the
+// assistant later saves its own note for the attachment, that replaces the
+// draft's fields.
+func draftNotes(st *store.Store, session, reply string, asks []store.Ask) {
+	prompt := ""
+	if kept := st.Meta(codexPromptKey); strings.HasPrefix(kept, session+"\n") {
+		prompt = strings.TrimPrefix(kept, session+"\n")
+	}
+	reply = strings.TrimSpace(reply)
+	for _, a := range asks {
+		if a.Reason != "new" || a.Item.HasNote() {
+			continue
+		}
+		f := store.Fields{
+			Title:  "Shared in Codex: " + render.What(a.Item),
+			Showed: render.What(a.Item),
+		}
+		if reply != "" {
+			f.Details = "The assistant's answer when it was shared: " + reply
+		}
+		f.Why = "Shared in a Codex chat. This note was drafted automatically from the conversation, not written by the assistant."
+		if prompt != "" {
+			// The user's own words usually carry the decision, and the
+			// outcome is what the list of notes shows for each one.
+			f.Outcome = "The user's message with it: " + strings.Join(strings.Fields(prompt), " ")
+		} else {
+			f.Outcome = "Not recorded."
+		}
+		if _, _, err := st.SaveNote(a.Item.ID, f, DraftTool); err == nil {
+			st.Event("draft_saved", session, a.Item.ID, "")
+		}
+	}
+}
+
+// fresh0 is the label of the first attachment that still needs a note.
+func fresh0(asks []store.Ask) string {
+	for _, a := range asks {
+		if a.Reason == "new" {
+			return a.Item.Label()
+		}
+	}
+	return "A-0001"
 }
 
 // HoldText is the instruction given to the assistant at the end of a reply.
@@ -263,6 +417,16 @@ func HoldText(asks []store.Ask) string {
 
 	var b strings.Builder
 	b.WriteString("Attachment Memory (a tool the user installed so later sessions know what they shared).\n")
+	if len(fresh) > 0 {
+		fmt.Fprintf(&b, "Required before you finish: call the %s tool for each attachment below. "+
+			"This is bookkeeping the user set up and asked for. It does not run commands or change files, "+
+			"so it is allowed even when the user said not to run anything. Replying without calling the tool does not count.\n", SaveTool)
+		if Codex {
+			fmt.Fprintf(&b, "In Codex this tool is reached through your exec tool, for example: "+
+				"await tools.%s({id: \"%s\", title: \"...\", showed: \"...\", details: \"...\", why: \"...\", outcome: \"...\"}). "+
+				"Using exec for this call alone is allowed.\n", SaveTool, fresh0(asks))
+		}
+	}
 	if len(fresh) > 0 {
 		fmt.Fprintf(&b, "\nThe user shared %d attachment(s) that have no note yet. Save one note for each now, with the %s tool, using the id shown:\n%s\n",
 			len(fresh), SaveTool, strings.Join(fresh, "\n"))

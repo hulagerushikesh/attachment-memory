@@ -104,12 +104,17 @@ func runHook(args []string, stdin io.Reader, stdout io.Writer) {
 			logError(fmt.Errorf("unexpected fault: %v", r))
 		}
 	}()
-	if len(args) == 0 || args[0] != "claude-code" {
+	if len(args) == 0 || (args[0] != "claude-code" && args[0] != "codex") {
 		return
 	}
-	if len(args) > 1 && args[1] == "--plugin" {
+	// The plugin's steps are shared by Claude Code and Codex. Codex, unlike
+	// Claude Code, tells its plugin steps where the plugin lives in PLUGIN_ROOT.
+	switch {
+	case args[0] == "codex" || os.Getenv("PLUGIN_ROOT") != "":
+		hook.UseCodex()
+	case len(args) > 1 && args[1] == "--plugin":
 		hook.SaveTool = hook.PluginSaveTool
-	} else if pluginEnabled() {
+	case pluginEnabled():
 		return // the plugin does this job; never answer twice
 	}
 	st, err := store.Open(config.StorePath())

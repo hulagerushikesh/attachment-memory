@@ -9,7 +9,7 @@
 # Undo with: & "$env:USERPROFILE\.attachment-memory\bin\attachment-memory.exe" remove claude-code
 
 $ErrorActionPreference = 'Stop'
-$Version = '0.2.1'
+$Version = '0.3.0'
 $Repo = 'hulagerushikesh/attachment-memory'
 
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }

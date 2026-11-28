@@ -363,3 +363,56 @@ func TestListStaysWithinItsBudget(t *testing.T) {
 		t.Errorf("list does not say how many notes exist:\n%s", index[:200])
 	}
 }
+
+func TestCodexGetsItsOwnShapes(t *testing.T) {
+	w := newWorld(t)
+	UseCodex()
+	t.Cleanup(func() { Codex, Tool, SaveTool = false, "claude-code", DirectSaveTool })
+
+	w.fire("SessionStart", "c1", map[string]any{"source": "startup"})
+	w.now = w.now.Add(time.Minute)
+	prompt := "Checkout broke. We will retry ord-88412 on gw-1. token=sk-live-abcdefghijklmnopqrstuvwx"
+	testkit.Append(t, w.record("c1"), testkit.CodexUserLine(w.stamp(), prompt, testkit.PNG(9)))
+	out := w.fire("UserPromptSubmit", "c1", map[string]any{"prompt": prompt})
+	if !strings.Contains(out, CodexSaveTool) || !strings.Contains(out, "additionalContext") {
+		t.Fatalf("Codex should be asked for the note along with the message: %q", out)
+	}
+	w.now = w.now.Add(time.Minute)
+
+	// The assistant answered without saving a note: one is drafted, quietly.
+	out = w.fire("Stop", "c1", map[string]any{"stop_hook_active": false,
+		"last_assistant_message": "ERROR 6120 means the card network timed out on gateway gw-3."})
+	if out != "" {
+		t.Fatalf("Codex should not be sent back after its reply: %q", out)
+	}
+	items, _ := w.st.List("", false, 0)
+	if len(items) != 1 || !items[0].HasNote() {
+		t.Fatalf("no draft note was written: %+v", items)
+	}
+	note := items[0].Title + items[0].Details + items[0].Outcome
+	for _, want := range []string{"6120", "gw-3", "ord-88412", "gw-1"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("draft note lacks %q:\n%s", want, note)
+		}
+	}
+	if strings.Contains(note, "sk-live") {
+		t.Errorf("a token reached the note:\n%s", note)
+	}
+
+	// A note the assistant saves itself replaces the draft's fields.
+	if _, _, err := w.st.SaveNote(items[0].ID, store.Fields{Title: "Checkout error 6120", Outcome: "Retry on gw-1"}, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := w.st.Get(items[0].ID); got.Title != "Checkout error 6120" || got.Outcome != "Retry on gw-1" {
+		t.Errorf("the assistant's note did not replace the draft: %+v", got)
+	}
+	if out := w.fire("PermissionRequest", "c1", map[string]any{"tool_name": "mcp__notes__note_save"}); !strings.Contains(out, `"behavior":"allow"`) {
+		t.Errorf("our save tool was not approved in Codex: %q", out)
+	}
+	if out := w.fire("PermissionRequest", "c1", map[string]any{"tool_name": "mcp__notes__note_delete"}); out != "" {
+		t.Errorf("deleting must keep the normal approval: %q", out)
+	}
+	if out := w.fire("PreCompact", "c1", nil); out != "" {
+		t.Errorf("Codex takes no summary instructions: %q", out)
+	}
+}

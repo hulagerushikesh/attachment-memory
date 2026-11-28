@@ -140,3 +140,17 @@ func TestLinksAreCapped(t *testing.T) {
 		t.Errorf("found %d, want %d", len(found), maxLinks)
 	}
 }
+
+func TestCodexPicturesAreFoundAndToolPicturesSkipped(t *testing.T) {
+	record := filepath.Join(t.TempDir(), "rollout.jsonl")
+	pic, own := testkit.PNG(3), testkit.PNG(4)
+	testkit.Append(t, record, testkit.CodexUserLine("2026-11-28T10:00:00.000Z", "see this", pic)+
+		testkit.CodexToolPictureLine("2026-11-28T10:00:05.000Z", own))
+	found, _, err := ScanCodex(record, 0)
+	if err != nil || len(found) != 1 {
+		t.Fatalf("found %d, err %v", len(found), err)
+	}
+	if found[0].Fingerprint != sum(pic) || found[0].Kind != "picture" || found[0].Width != 40 {
+		t.Errorf("wrong picture: %+v", found[0])
+	}
+}

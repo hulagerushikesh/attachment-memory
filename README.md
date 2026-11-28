@@ -62,6 +62,27 @@ Then start a new session. The first time it runs, the plugin downloads one
 small program file for your computer from this project's releases and checks
 it against the published checksum. After that it never uses the network.
 
+### Codex plugin (macOS and Linux)
+
+In the Codex app, open **Plugins**, add the marketplace
+`hulagerushikesh/attachment-memory` and install **Attachment Memory**. From
+the Codex command line it's two commands:
+
+```bash
+codex plugin marketplace add hulagerushikesh/attachment-memory
+codex plugin add attachment-memory@attachment-memory
+```
+
+Then two one-time steps:
+
+1. **Approve its automatic steps.** Codex asks you to review hooks that come
+   with a plugin before they run. Type `/hooks` in Codex and trust the ones
+   from Attachment Memory.
+2. **Start a new chat** in a project Codex trusts.
+
+Notes are shared between Claude Code and Codex: something you paste in one
+is known in the other.
+
 ### Installer (macOS, Linux and Windows)
 
 macOS or Linux:
@@ -152,7 +173,7 @@ text depends on Claude Code. If it couldn't, the note says so plainly.
 | Claude Code on macOS and Linux (terminal and VS Code) | Supported, proven by the automated proof |
 | Claude Code on Windows | Through the installer; fast tests pass, full proof not yet run there |
 | Claude Code desktop app | Expected to work; not yet confirmed by the proof |
-| OpenAI Codex | Planned next |
+| OpenAI Codex (app and command line) on macOS and Linux | Supported through the plugin, with one limit (see Limits) |
 | GitHub Copilot, Gemini CLI, Cursor | Later, one at a time |
 
 ## The proof
@@ -169,6 +190,11 @@ itself. No person is involved. It checks that:
 6. a PDF attached to a message, and a log file named from outside the
    project, are each recalled by a brand-new session, the log even after the
    original file is deleted.
+
+`make proof-codex` runs a screenshot and a YouTube link through real Codex
+sessions with the plugin. It checks that a new session recalls the order and
+the decision from the screenshot, and the video's link and decision. It uses
+a little of the signed-in person's Codex allowance.
 
 `make proof-plugin` runs the check through the plugin route, including the
 download and checksum check, and confirms a tampered download is refused.
@@ -195,6 +221,11 @@ make dist       # one program file per system, plus checksums
   fixed release. It never breaks your session.
 - After a reply that involved a paste, you may see one short extra line such
   as "Saved note A-0003".
+- In Codex, the assistant often doesn't write the note itself. When that
+  happens, Attachment Memory writes it from your message and the assistant's
+  answer. Everything you said and everything the answer mentioned is kept,
+  but text that appears only inside a picture, such as an error number the
+  answer didn't repeat, is not. Links and videos are not affected.
 
 ## Licence
 
