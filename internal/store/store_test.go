@@ -109,6 +109,19 @@ func TestSecretsNeverReachTheStore(t *testing.T) {
 	}
 }
 
+func TestSearchScopesByWindowsFolder(t *testing.T) {
+	st := open(t)
+	a := see(t, st, "fp1", `C:\p\a`, "s1", "2026-11-28T10:00:00Z")
+	note(t, st, a.ID, "Quota error", "ERROR 4471 on vol-7")
+	sub := see(t, st, "fp2", `C:\p\a\sub`, "s1", "2026-11-28T10:01:00Z")
+	note(t, st, sub.ID, "Nested", "ERROR 4471 again")
+	b := see(t, st, "fp3", `C:\p\ab`, "s2", "2026-11-28T10:02:00Z")
+	note(t, st, b.ID, "Other project", "ERROR 4471 elsewhere")
+	if in, _ := st.Search("4471", `C:\p\a`, 10); len(in) != 2 {
+		t.Errorf("Windows folder search found %d, want 2", len(in))
+	}
+}
+
 func TestSearchScopesByFolder(t *testing.T) {
 	st := open(t)
 	a := see(t, st, "fp1", "/p/a", "s1", "2026-11-28T10:00:00Z")

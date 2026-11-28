@@ -619,10 +619,13 @@ func (s *Store) SaveNote(id int64, f Fields, tool string) (Item, bool, error) {
 	return item, isNew, err
 }
 
-// folderClause matches a folder and everything inside it.
+// folderClause matches a folder and everything inside it. Both separators
+// are accepted, since Windows paths may use either; the backslash is itself
+// the escape character in the pattern, so it is escaped too.
 func folderClause(folder string) (string, []any) {
 	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(folder)
-	return `(folder = ? OR folder LIKE ? ESCAPE '\')`, []any{folder, esc + string(filepath.Separator) + "%"}
+	return `(folder = ? OR folder LIKE ? ESCAPE '\' OR folder LIKE ? ESCAPE '\')`,
+		[]any{folder, esc + `/%`, esc + `\\%`}
 }
 
 // List returns items, most recently used first. An empty folder means all.
