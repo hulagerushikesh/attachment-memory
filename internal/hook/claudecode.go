@@ -14,6 +14,7 @@ import (
 
 	"attachment-memory/internal/config"
 	"attachment-memory/internal/render"
+	"attachment-memory/internal/secrets"
 	"attachment-memory/internal/spotter"
 	"attachment-memory/internal/store"
 )
@@ -65,7 +66,18 @@ type payload struct {
 	Prompt         string `json:"prompt"`
 	StopHookActive bool   `json:"stop_hook_active"`
 	ToolName       string `json:"tool_name"`
+	// LastReply is the assistant's finished answer, which Codex sends at the
+	// end of a reply.
+	LastReply string `json:"last_assistant_message"`
 }
+
+// codexPromptKey keeps the latest user message in Codex, secrets removed, so
+// that a note can be drafted from it when the reply ends.
+const codexPromptKey = "codex_last_prompt"
+
+// DraftTool is recorded against notes drafted by this program rather than
+// written by the assistant.
+const DraftTool = "codex-draft"
 
 // ToolMatcher is the pattern Claude Code uses to decide when to consult us
 // about a tool call: only for our own note tools.
@@ -160,6 +172,8 @@ func Run(in io.Reader, out io.Writer, st *store.Store, cfg config.Config) error 
 			}
 		}
 		if Codex {
+			kept, _ := secrets.Scrub(p.Prompt)
+			st.SetMeta(codexPromptKey, sess.ID+"\n"+kept)
 			return codexPrompt(out, st, cfg, sess, folder)
 		}
 		if sess.IndexFolder != folder {
@@ -311,8 +325,11 @@ func endOfReply(out io.Writer, st *store.Store, cfg config.Config, sess store.Se
 	}
 	st.MarkAsked(sess.ID, replies, asks)
 	if Codex {
-		// Codex continues the turn with the reason as its next instruction.
-		return json.NewEncoder(out).Encode(map[string]any{"decision": "block", "reason": HoldText(asks)})
+		// Sending Codex back after its reply was tried and failed: in real
+		// runs its assistant answered "No note was saved." instead of saving,
+		// and that line showed up in the chat. So the draft is kept quietly.
+		draftNotes(st, sess.ID, p.LastReply, asks)
+		return nil
 	}
 	response := map[string]any{
 		"hookSpecificOutput": map[string]any{
@@ -321,6 +338,45 @@ func endOfReply(out io.Writer, st *store.Store, cfg config.Config, sess store.Se
 		},
 	}
 	return json.NewEncoder(out).Encode(response)
+}
+
+// draftNotes writes a note itself for each new attachment the assistant did
+// not note during its reply. In Codex, asking the assistant again after it
+// has finished proved unreliable, and the extra turn shows up in the chat.
+// The draft is built from the user's message and the assistant's answer,
+// which between them usually hold what the attachment showed and what was
+// decided. Secrets are removed on the way in, as for every note. If the
+// assistant later saves its own note for the attachment, that replaces the
+// draft's fields.
+func draftNotes(st *store.Store, session, reply string, asks []store.Ask) {
+	prompt := ""
+	if kept := st.Meta(codexPromptKey); strings.HasPrefix(kept, session+"\n") {
+		prompt = strings.TrimPrefix(kept, session+"\n")
+	}
+	reply = strings.TrimSpace(reply)
+	for _, a := range asks {
+		if a.Reason != "new" || a.Item.HasNote() {
+			continue
+		}
+		f := store.Fields{
+			Title:  "Shared in Codex: " + render.What(a.Item),
+			Showed: render.What(a.Item),
+		}
+		if reply != "" {
+			f.Details = "The assistant's answer when it was shared: " + reply
+		}
+		f.Why = "Shared in a Codex chat. This note was drafted automatically from the conversation, not written by the assistant."
+		if prompt != "" {
+			// The user's own words usually carry the decision, and the
+			// outcome is what the list of notes shows for each one.
+			f.Outcome = "The user's message with it: " + strings.Join(strings.Fields(prompt), " ")
+		} else {
+			f.Outcome = "Not recorded."
+		}
+		if _, _, err := st.SaveNote(a.Item.ID, f, DraftTool); err == nil {
+			st.Event("draft_saved", session, a.Item.ID, "")
+		}
+	}
 }
 
 // fresh0 is the label of the first attachment that still needs a note.

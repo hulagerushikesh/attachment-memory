@@ -6,6 +6,9 @@
   same plugin listing. Pictures and links you share in Codex are noted, and
   a brand-new Codex session recalls them. Notes are shared between Claude
   Code and Codex.
+- In Codex, when the assistant doesn't write a note itself, one is written
+  from your message and the assistant's answer. Text that is only inside a
+  picture is not kept in that case.
 - The note tools now start correctly in Codex, which doesn't tell plugin
   tool servers where the plugin lives.
 - The program file is kept in one shared place, `~/.attachment-memory/bin`,
