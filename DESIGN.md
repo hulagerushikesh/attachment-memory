@@ -1,12 +1,13 @@
 # Attachment Memory — product design
 
-Status on 28 Nov 2026: release 0.2, the first public release, is built and
-ready to publish. Anyone can install it as a Claude Code plugin with one line,
-or with an installer on macOS, Linux or Windows. The full proof passes against
-real Claude Code through both the plugin route and the settings route. It is
-waiting only on the owner's approval to publish the GitHub page and release.
-The week of real use on the author's laptop continues in parallel, with the
-capture-rate report due after 5 Dec 2026.
+Status on 28 Nov 2026: release 0.3 adds Codex through the same plugin
+listing. The full proof passes against real Claude Code through both the
+plugin route and the settings route. In Codex the assistant often does not
+write the note when asked after its reply (asking again after the reply
+failed in every real run), so the program drafts the note itself from the
+user's message and the assistant's answer. Text that is only inside a picture
+is therefore not kept in Codex unless the answer repeats it. The week of real
+use continues, with the capture-rate report due after 5 Dec 2026.
 
 ## 1. The product in one paragraph
 
@@ -151,7 +152,7 @@ from the assistant.
 | Tool | Spot | Hold | Return notes | Status |
 |---|---|---|---|---|
 | **Claude Code** (app, VS Code, terminal) | Yes | Yes | Yes, also after shortening | Proven on this laptop |
-| **Codex** (terminal, editor, app) | Yes, pictures are in its session record | Yes | Yes, also after shortening | Documented. Not yet tested |
+| **Codex** (terminal, editor, app) | Yes, pictures are in its session record | Yes | At session start and on each message | Released in 0.3. Notes often drafted from the conversation; picture-only text not kept |
 | **GitHub Copilot** (VS Code, terminal) | Likely. Picture storage not confirmed | Yes | At session start only | Documented in part |
 | **Gemini CLI** | Likely. Picture storage not confirmed | Yes | Yes, on every prompt | Documented in part. Google is moving free users to a successor |
 | **Devin Desktop** (was Windsurf) | Not confirmed | Yes | Yes | Documented in part |
