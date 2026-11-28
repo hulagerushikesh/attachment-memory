@@ -14,8 +14,9 @@ REPO="hulagerushikesh/attachment-memory"
 fail() {
 	# A fault must never break a Claude Code session: for the automatic
 	# steps we go quiet; for the note tools we say what went wrong.
-	mkdir -p "$HOME/.attachment-memory" 2>/dev/null &&
-		printf '%s launcher: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >>"$HOME/.attachment-memory/errors.log" 2>/dev/null
+	logdir="${AM_HOME:-$HOME/.attachment-memory}"
+	mkdir -p "$logdir" 2>/dev/null &&
+		printf '%s launcher: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >>"$logdir/errors.log" 2>/dev/null
 	if [ "$MODE" = hook ]; then
 		exit 0
 	fi
