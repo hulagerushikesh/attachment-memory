@@ -1,75 +1,105 @@
-# Attachment Memory — end-to-end design
+# Attachment Memory — product design
 
-Status on 28 Nov 2026: design complete, the three things it rests on are
-proven, nothing of the product is built yet.
+Status on 28 Nov 2026: product design complete. The facts it rests on are
+proven on Claude Code. The product itself is not built yet.
 
-## 1. Purpose
+## 1. The product in one paragraph
 
-When you paste a screenshot, document or link into an AI coding session, the
-assistant works from it and then loses it: the session is shortened, closed or
-replaced. Attachment Memory keeps a short written note for each attachment so
-that any later session can say what it was and what was done with it.
+**Attachment Memory is a free, open-source tool that anyone can install so
+their AI coding assistant stops forgetting what they pasted.** When you paste
+a screenshot, document or link, it keeps a short written note of what it
+showed and what was done with it. The note survives the session being
+shortened, closed or replaced, and it is shared across tools: paste in Claude
+Code today, and Codex can read the note tomorrow. Everything stays on the
+user's own computer. There is no account, no cloud and no usage tracking, and
+the original file is never kept.
 
-It is **not** a memory of the whole chat, **not** a cloud service, and it
-**never** keeps the original file.
+## 2. Who it is for
 
-## 2. What is already proven
+People who use AI coding assistants daily and paste screenshots, error
+pictures, design mock-ups, PDFs and links into them. First on Claude Code,
+then Codex, then the others.
 
-All of this was checked on this laptop without any manual testing.
+## 3. Does this already exist?
 
-| The design needs this to be true | How it was checked | Result |
-|---|---|---|
-| A pasted picture is in the saved session record by the end of the reply | Recorder ran in a live VS Code session and in a session I drove myself | Yes, both times. 350 older desktop-app messages show the same |
-| Our program is told nothing about the picture when you press send | Recorder at the moment of sending | Confirmed. So spotting must read the session record |
-| The end-of-reply check can send the assistant back to do one more thing | I drove a real session with a made-up picture | Yes. The assistant came back and did it, once |
-| Text printed at session start returns after shortening | Past session records | Yes, 586 times (568 desktop app, 18 VS Code) |
-| The whole test can run without you | Same self-driven session | Yes. One run used about a third of a US cent of allowance on the smallest model |
+Checked on 28 Nov 2026. Short answer: **no product does this, but the public
+demand signal is small.** Both halves matter.
 
-Three findings changed the design:
+| Product | What it remembers | Pasted screenshots? | Where data lives |
+|---|---|---|---|
+| claude-mem (120,000 stars) | Tool activity, prompts, session summaries | Not covered. Keeps the assistant's own screenshots only | Local, cloud optional, usage tracking on by default |
+| agentmemory (30,000 stars) | Session and tool events | Unclear | Local |
+| mem0 (70,000 stars) | Facts taken from chats | Can turn a picture into text, but only when a developer calls it | Library or cloud |
+| Supermemory, Letta | Conversation and profile | Not covered | Cloud by default |
+| Basic Memory | Notes the assistant chooses to write | Not covered | Local, paid cloud |
+| Built-in memory in Claude Code, Codex, Cursor | Preferences and project facts | Not covered | Local |
 
-1. **Large screenshots are shrunk before they are saved** (578 KB became
-   417 KB). Small ones are saved unchanged. The fingerprint is therefore taken
-   from the saved copy, which is the only copy that lasts.
-2. **The desktop app starts every session in the `Quant` folder**, then moves
-   into a project. Notes are filed by the folder being worked in when the
-   attachment arrived, not by where the session started.
-3. **A hold shows a "stop hook problem" notice** when done the blunt way. The
-   documentation describes a quieter way meant for this; the build uses that.
+- **The gap is real.** Nothing keeps a note per pasted attachment, recognises
+  the same file again, and captures it automatically.
+- **The closest rival is claude-mem.** It has the same kind of machinery and
+  could add this feature. Our answer is to be narrower and more private: one
+  job, no tracking, nothing but notes, and working across tools.
+- **Demand is unproven.** The clearest public request, asking Claude Code to
+  expose pasted pictures to add-ons, has 15 votes. Other requests have almost
+  none. Your own numbers (530 pastes, 639 shortenings in three months) show
+  the problem is real for a heavy user. They do not show that many people
+  will install a tool for it.
+- **The platform may close the gap.** If Anthropic makes pictures survive
+  shortening, the Claude Code half of the value shrinks. Notes that outlive
+  the session and cross between tools would still be ours.
 
-## 3. The life of one attachment
+## 4. What is proven so far
 
-1. **You paste.** A screenshot goes into a message in any Claude Code session.
-2. **The assistant works** from it as usual.
-3. **Spotted.** When the reply ends, the spotter reads the new part of the
-   session record, finds the picture, takes its fingerprint, and records
-   "seen in this session, in this folder, no note yet".
-4. **Held once.** The assistant is sent back with one instruction: write the
-   note for this attachment. It still has the picture in view, so this costs a
-   few seconds and no extra reading.
-5. **Note saved.** The note goes into the store. Anything that looks like a
-   password, key or token is removed on the way in.
-6. **Kept current.** While the session continues, the assistant is reminded
-   to update the note when the outcome changes. There is no reliable "end of
-   work" moment, because closing a window gives no warning, so the note is
-   kept current during the work, not written at the end.
-7. **Brought back.** A new session in that folder, or the same session after
-   shortening, receives a short list of the folder's notes. The assistant
-   opens any note in full when it needs it.
+Checked on this laptop, with no manual testing.
 
-## 4. The parts
+| The design needs this to be true | Result |
+|---|---|
+| A pasted picture is in the saved session record by the end of the reply | Yes, in a live VS Code session and in one I drove myself. 350 older desktop-app messages show the same |
+| The add-on is told nothing about the picture when the user presses send | Confirmed. Spotting must read the session record |
+| The assistant can be sent back at the end of a reply to do one more thing | Yes, proven in a real session |
+| Text given at session start comes back after shortening | Yes, 586 times in past records |
+| The whole test can run with no person involved | Yes. One run used about a third of a US cent of allowance |
 
-| Part | What it does | Runs when |
-|---|---|---|
-| **Store** | One file on the laptop holding every note, searchable by any word | Used by all other parts |
-| **Spotter** | Reads the session record and registers every new attachment. Does not depend on the assistant | End of each reply, each prompt, session start |
-| **Note tools** | What the assistant uses to save, update, fetch, search, pin and delete notes. Built to the standard plug-in format (MCP), so other tools can use the same ones | When the assistant calls them |
-| **Command** | What you use in a terminal: list, show, search, export, delete, pin, numbers, health check, install, uninstall | When you run it |
-| **Adapter** | The thin layer specific to one tool. Claude Code first. Each later tool gets its own | Set up once per tool |
+Things learned that shaped the design:
 
-Everything is written in Python using only what ships with it. There is
-nothing to install and nothing to pay for.
+1. Large screenshots are shrunk before saving, so the fingerprint is taken
+   from the saved copy.
+2. Sessions often start in a parent folder and move into a project later, so
+   a note is filed by the folder in use when the attachment arrived.
+3. The documentation warns the session record can lag slightly, so the
+   spotter looks at every opportunity and never assumes one look is enough.
+4. The session record's layout is not an official, stable format. This is the
+   largest long-term risk (section 15).
 
-## 5. What a note holds
+## 5. How it works for a user
+
+1. **Install once**, one line per tool.
+2. **Paste as usual.** Nothing to remember, no command to run.
+3. **At the end of the reply** the tool notices the new attachment and has the
+   assistant write a short note while the picture is still in view.
+4. **Later**, in a new session, after shortening, or in a different tool, the
+   assistant is handed a short list of that folder's notes and opens the ones
+   it needs.
+5. **Any time**, the user can list, search, pin, export or delete notes.
+
+## 6. The parts
+
+| Part | What it does |
+|---|---|
+| **Store** | One file on the user's computer holding every note, searchable by any word. Shared by all tools |
+| **Spotter** | Reads the tool's session record and registers every new attachment. Does not depend on the assistant |
+| **Note tools** | What the assistant uses to save, update, fetch and search notes. Built to the standard plug-in format (MCP), which every tool in section 9 accepts |
+| **Command** | What the user runs: list, show, search, pin, export, delete, numbers, health check, pause |
+| **Adapters** | One thin layer per AI tool. Only this part differs between tools |
+
+**All of it ships as one small program file per operating system.** Nothing
+else has to be installed. This is a deliberate product choice: neither Node
+nor Python is guaranteed on a user's machine, and add-ons that depend on them
+break in ways users cannot fix. It is written in Go, which produces such a
+file for macOS, Linux and Windows from one codebase and starts fast enough to
+run on every reply without being felt.
+
+## 7. What a note holds
 
 | Field | Example |
 |---|---|
@@ -77,167 +107,160 @@ nothing to install and nothing to pay for.
 | Kind, name, size | picture, PNG, 417 KB |
 | Fingerprint | of the saved copy's contents |
 | What it showed | "VS Code window, Claude panel, red error box bottom right" |
-| Exact details | `e.startsWith is not a function`, extension version 2.1.332, 12:41 PM |
-| Why it was shared | "To ask whether the error was caused by the new recorder" |
-| What was decided or done | "Old extension fault, logged before the recorder existed. Dismissed" |
-| Folder, session, tool | `Quant/attachment-memory`, session id, Claude Code in VS Code |
-| Dates | first seen, last updated, last used |
-| Flags | pinned, times seen, secrets removed (count only) |
+| Exact details | `e.startsWith is not a function`, extension 2.1.332, 12:41 PM |
+| Why it was shared | "To ask whether the error came from the new add-on" |
+| What was decided or done | "Old extension fault, unrelated. Dismissed" |
+| Folder, session, tool | project folder, session id, which assistant |
+| Dates and flags | first seen, last updated, last used, pinned, times seen |
 
-Exact details get their own field because they are what a later session
-needs and what a summary loses first. A note is limited to about 4,000
-characters.
+Exact details have their own field because they are what a later session
+needs and what a summary loses first.
 
-## 6. What counts as an attachment
+**What counts as an attachment:** a picture, document or file from outside the
+project that the user pastes, drops or points to, and any web or video address
+the user types. **What does not:** screenshots the assistant takes itself,
+files already in the project, pages the assistant looks up on its own. A video
+note records what was taken from it and says plainly that it was not watched.
 
-| Counts | Does not count |
+## 8. The rules
+
+- **Same file again:** same fingerprint, so the existing note is updated.
+- **One hold per reply**, and at most two tries per attachment. After that it
+  is counted as missed. No nagging.
+- **Kept current:** a note untouched for 8 replies while work continues gets
+  one request to update its outcome. There is no reliable "work finished"
+  moment, because closing a window gives no warning.
+- **Returning list:** at most 15 lines and 2,000 characters, for the current
+  folder and the folders inside it. Everything else is reachable by search.
+- **Lifetime:** a note unused for 90 days is deleted. Pinned notes stay. The
+  store is capped at 20 MB. All three are settings the user can change.
+- **Pause and exclude:** the user can pause capture, or exclude a folder
+  entirely, for work that must leave no trace.
+
+## 9. Which tools, in which order
+
+Researched on 28 Nov 2026 from each tool's own documentation. "Fully
+automatic" means the tool lets us spot, hold and return notes with no help
+from the assistant.
+
+| Tool | Spot | Hold | Return notes | Status |
+|---|---|---|---|---|
+| **Claude Code** (app, VS Code, terminal) | Yes | Yes | Yes, also after shortening | Proven on this laptop |
+| **Codex** (terminal, editor, app) | Yes, pictures are in its session record | Yes | Yes, also after shortening | Documented. Not yet tested |
+| **GitHub Copilot** (VS Code, terminal) | Likely. Picture storage not confirmed | Yes | At session start only | Documented in part |
+| **Gemini CLI** | Likely. Picture storage not confirmed | Yes | Yes, on every prompt | Documented in part. Google is moving free users to a successor |
+| **Devin Desktop** (was Windsurf) | Not confirmed | Yes | Yes | Documented in part |
+| **Cursor** | Not confirmed | Partly | At session start only | Weakest fit today |
+| **Cline** | No | No | Partly | Instruction file only |
+
+Good news for the product: most of these tools copied Claude Code's way of
+running add-on steps, and several read Claude Code's settings directly. One
+design covers them with small differences.
+
+Where a tool cannot spot or hold, its adapter falls back to an instruction
+file asking the assistant to save notes. Capture will be lower there, and the
+product will say so honestly instead of claiming support. **No tool is listed
+as supported until the full proof in section 13 has passed on it.**
+
+## 10. Installing and removing
+
+| Tool | Install |
 |---|---|
-| A picture you paste or drop in | A screenshot the assistant takes by itself (over 2,300 in three months) |
-| A document you attach, such as a PDF | A file already inside the project folder. It is on disk and does not vanish |
-| A file you point to outside the project, such as in Downloads | A page the assistant looks up on its own |
-| A web address you type or paste | Long pasted text. Possible later, not in version 1 |
-| A video address or file. The note records what was taken from it and says plainly it was not watched | |
+| Claude Code | One line inside Claude Code, from our own listing on GitHub. No approval from Anthropic is needed |
+| Any tool | One line with Homebrew, or a download, then `attachment-memory setup <tool>` |
 
-The same picture pasted again has the same fingerprint, so its existing note
-is updated and its "times seen" goes up. A web address is fingerprinted by
-its cleaned-up address.
+- Setup shows exactly what it will change and takes a backup first.
+- `attachment-memory remove <tool>` reverses it. Notes are kept unless the
+  user asks to delete them.
+- The store lives in the user's home folder, outside every project, so notes
+  are never committed to git by accident and survive reinstalling any tool.
+- A listing in Anthropic's community directory is a later, optional step. It
+  needs a paid Claude plan to submit.
 
-## 7. Capture rules
+## 11. Privacy and trust
 
-- **One hold per reply, at most.** If attachments from this session have no
-  note, the assistant is sent back once to write them.
-- **Two tries per attachment.** If the note is still missing after the second
-  reply, it is marked missed and counted. No endless nagging.
-- **Refresh.** While a session keeps working, a note that has not been
-  updated for 8 replies gets one request to update the outcome. If the
-  assistant already updated it, nothing happens.
-- **Before shortening.** The summary is told to keep each note's id and
-  latest outcome, so the link between the work and the note survives.
-- **Catch-up.** If a session was closed before a note was written, the next
-  session is told how many are missing. Writing them means reading the old
-  pictures again, which uses allowance, so it happens only when you ask.
+This is the product's main promise, so it is designed to be checkable.
 
-## 8. Bringing notes back
+- **No network use at all** after install. No account, no usage tracking, no
+  update pings. The closest rival tracks usage by default; we do not.
+- **The original is never copied.** Only fingerprint, type and size.
+- **Secrets:** the assistant is instructed not to write them, and every note
+  is checked on the way in. Anything shaped like a key, token, password line
+  or private-key block becomes `[secret removed]`, and the removed text is not
+  kept.
+- **Stated limit:** a password with no label and an ordinary shape cannot be
+  recognised by a check. The instruction is the first guard, the check the
+  second.
+- **Open source** under the Apache 2.0 licence, with published checksums for
+  every release so a download can be verified.
+- **Delete means delete:** the note, its fingerprint and its history.
 
-At session start, after shortening, and whenever the working folder changes,
-the assistant receives a list like this:
+## 12. The numbers
 
-```
-Attachment notes for Quant/attachment-memory (3 of 3)
-A-0042 · 28 Nov · picture · VS Code error "e.startsWith is not a function" → old extension fault, dismissed
-A-0041 · 28 Nov · picture · Desktop app chat in the project → confirmed session set up correctly
-A-0039 · 27 Nov · link · code.claude.com/docs/en/hooks → used for the session-start design
-Open one with note_get. Search all folders with note_search.
-```
-
-- At most 15 lines and 2,000 characters, most recently used first. The limit
-  Claude Code allows is 10,000 characters.
-- A session sees the notes of its own folder and the folders inside it.
-  Everything else is reachable by search across all projects.
-
-## 9. Storage and lifetime
-
-- One file, `~/.attachment-memory/notes.db`, outside every project, so it can
-  never be committed to git by accident.
-- A note unused for **90 days** is deleted in full. "Used" means created,
-  updated or opened. **Pinned notes stay.**
-- Total size is capped at **20 MB**. Over the cap, the least recently used
-  unpinned notes go first. At about 1 KB a note and your pace of 320 different
-  pictures in three months, a year is roughly 1 MB.
-- Cleanup runs at most once a day, at a session start.
-
-## 10. Privacy
-
-- Nothing is uploaded. The store is a local file and the note tools make no
-  network connection.
-- The original file is never copied. Only its fingerprint, type and size.
-- The assistant is instructed not to write secrets. Separately, every note is
-  checked on the way in, and anything shaped like a key, token, password line
-  or private-key block is replaced with `[secret removed]`. The removed text
-  is not kept anywhere.
-- Limit, stated plainly: a password with no label and an ordinary shape cannot
-  be recognised by a check. The instruction to the assistant is the first
-  guard and the check is the second.
-- You can list, export (as readable text or data) and delete notes. Delete
-  removes the note, its fingerprint and its history.
-
-## 11. The numbers you asked for
-
-Because the spotter counts attachments independently of the assistant, these
-are measured, not estimated:
+Counted on the user's own machine and shown only to them:
 
 - **Capture rate** = attachments with a note ÷ attachments spotted. Target 90%.
-- Time from paste to note.
-- Notes whose outcome was updated after arrival.
-- Notes opened in a later session. This shows whether the tool is useful, not
-  only whether it is running.
-- Secrets removed, notes expired, store size.
+- Time from paste to note. Notes updated after arrival.
+- Notes opened in a later session, which shows the tool is useful and not
+  merely running.
 
-## 12. Other tools
+Because nothing is tracked, we will not know how many people use it. Stars,
+downloads and issues on GitHub are the only public signal. That is the price
+of the privacy promise and it is accepted.
 
-The store, the note tools and the command are shared. Each tool needs only an
-adapter that answers four questions:
+## 13. Proof and quality
 
-| Question | Claude Code (proven) | Codex, Cursor, VS Code's own assistant |
-|---|---|---|
-| How do we spot an attachment? | Read the session record at end of reply | Not yet checked |
-| How do we get the note written? | Hold at end of reply | Not yet checked |
-| How do notes come back? | Text at session start and after shortening | Not yet checked |
-| How are the note tools plugged in? | Standard plug-in registration | All three accept the standard plug-in format; details not yet checked |
-
-Where a tool gives no way to spot or hold, its adapter falls back to an
-instruction file telling the assistant to save notes. Capture will be lower
-there, and the number will say so. Each tool is researched from its current
-documentation and this laptop before its adapter is designed.
-
-## 13. Proof, run by me
-
-One script runs the whole test against real Claude Code, with pictures it
-draws itself. No manual steps.
+**The proof, per tool, run by script with pictures it draws itself:**
 
 | Test | Passes when |
 |---|---|
-| **Your test.** A picture showing a made-up error is sent, the session ends, a brand-new session in the same folder is asked what the screenshot was and what was done | The new session gives the exact error number and the outcome, with no picture sent |
-| **Shortening.** Same question after the session is shortened | Same |
-| **Twice.** The same picture sent twice | One note, seen twice |
-| **Secret.** A picture showing a made-up key | The note does not contain the key |
-| **Other folder.** A session in a different folder | Does not see the note in its list, finds it by search |
-| **Real use.** One week of your normal work | Capture rate reported, target 90% |
+| Recall. A picture of a made-up error is sent, the session ends, a brand-new session is asked what it was and what was done | The new session gives the exact error number and outcome, with no picture sent |
+| Shortening | Same answer after the session is shortened |
+| Twice | The same picture sent twice gives one note |
+| Secret | A picture of a made-up key gives a note without the key |
+| Other folder | Not in that folder's list, found by search |
+| Cross-tool | A note made in one tool is read in another |
 
-Each full run uses a small amount of your Claude allowance on the smallest
-model and no money.
+**Quality for a public release:**
 
-## 14. Build order
+- Automatic tests on macOS, Linux and Windows for every change.
+- A library of sample session records per tool version, so a format change is
+  caught by a failing test and not by a user.
+- A health check command that tells a user in plain words what is wrong.
+- If a record cannot be read, the tool goes quiet. It must never break a
+  user's session.
 
-Each step ends with passing tests and a commit.
+## 14. Releases
 
-| Step | Delivers |
-|---|---|
-| 0 | Check-first recorder. **Done.** |
-| 1 | Store, secret check, lifetime rules |
-| 2 | Spotter for Claude Code |
-| 3 | Note tools, the hold, the returning list. The proof in section 13 runs here |
-| 4 | Command for you: list, export, delete, pin, numbers, install, uninstall |
-| 5 | One week of real use, then the capture-rate report |
-| 6+ | Codex, Cursor, VS Code's own assistant, one at a time |
+| Release | Contents | Gate |
+|---|---|---|
+| 0.1 | Claude Code, on this laptop only. Private | Proof passes. One week of real use, capture rate reported |
+| 0.2 | **First public release.** Claude Code on macOS, Linux and Windows. Public GitHub page, install line, readme with a short demo, privacy statement | Proof passes on all three systems |
+| 0.3 | Codex, with cross-tool recall | Proof passes on Codex |
+| 0.4 | GitHub Copilot | Proof passes |
+| Later | Gemini CLI, Devin Desktop, Cursor | One at a time, each proven |
 
-## 15. What changes on your laptop
+Build order inside 0.1, each step ending in passing tests and a commit:
+store and secret check → spotter → note tools, hold and returning list →
+user command → install and remove → the week of real use.
 
-- This project folder: all the code and tests.
-- `~/.attachment-memory/`: the store and its log.
-- Your Claude Code settings: automatic steps at session start, on each
-  prompt, at end of reply and before shortening, beside your existing ones;
-  the note tools registered; and permission for them to run without asking.
-  A backup is taken first.
-- One uninstall command reverses all three. The recorder from step 0 has
-  already been removed from your settings.
-
-## 16. Risks
+## 15. Risks
 
 | Risk | Answer |
 |---|---|
-| The hold annoys or slows you | One per reply, two tries per attachment. If it grates, the refresh can be turned off first |
-| A Claude Code update changes how session records are written | The spotter fails safe, a health check reports it, and capture rate drops visibly instead of silently |
-| The assistant writes a vague note | The hold instruction asks for exact details in their own field. The proof checks for an exact number |
-| A session is closed mid-reply | Counted as missed. Catch-up can recover it while the session record still exists |
-| Two sessions write at once | The store is built for that |
+| Few people want it | Release 0.2 is cheap to reach and tests demand before more tools are added |
+| claude-mem adds the feature | Stay narrow and private. No tracking, notes only, cross-tool |
+| The platform solves it | Cross-session and cross-tool notes remain. Watch the open request on Claude Code |
+| A tool changes its session-record layout | Sample library, health check, quiet failure, quick fix release |
+| The hold annoys users | One per reply, two tries, and a setting to turn the refresh off |
+| The assistant writes vague notes | Exact details have their own field, and the proof checks for an exact number |
+| A user's secret lands in a note | Two guards, plus list and delete. Limit stated openly |
+
+## 16. Decisions taken, and one that is yours
+
+Taken, because they follow from the goals: free and open source, Apache 2.0,
+no tracking, one program file, the working name `attachment-memory` (free on
+GitHub and the package registries today).
+
+Yours, and not needed until release 0.2: publishing the code on a public
+GitHub page under your account.
