@@ -10,7 +10,10 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/image/font"
@@ -100,6 +103,50 @@ func PDFReferenceLine(when, path string, size int64) string {
 	return line(map[string]any{
 		"type": "attachment", "timestamp": when,
 		"attachment": map[string]any{"type": "pdf_reference", "filename": path, "pageCount": 3, "fileSize": size},
+	})
+}
+
+// TextPDF draws a one-page PDF holding the given lines of text, readable by
+// any PDF reader. Lines must not contain parentheses or backslashes.
+func TextPDF(lines ...string) []byte {
+	var text strings.Builder
+	text.WriteString("BT /F1 14 Tf 72 720 Td 18 TL")
+	for _, l := range lines {
+		fmt.Fprintf(&text, " (%s) '", l)
+	}
+	text.WriteString(" ET")
+	objects := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", text.Len(), text.String()),
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+	}
+	var out bytes.Buffer
+	out.WriteString("%PDF-1.4\n")
+	offsets := make([]int, len(objects))
+	for i, obj := range objects {
+		offsets[i] = out.Len()
+		fmt.Fprintf(&out, "%d 0 obj\n%s\nendobj\n", i+1, obj)
+	}
+	xref := out.Len()
+	fmt.Fprintf(&out, "xref\n0 %d\n0000000000 65535 f \n", len(objects)+1)
+	for _, off := range offsets {
+		fmt.Fprintf(&out, "%010d 00000 n \n", off)
+	}
+	fmt.Fprintf(&out, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, xref)
+	return out.Bytes()
+}
+
+// FileLine is a file the user named in a message, such as "@report.pdf",
+// as Claude Code records it. contentType is "text", "pdf" or "image".
+func FileLine(when, path, contentType string) string {
+	return line(map[string]any{
+		"type": "attachment", "timestamp": when,
+		"attachment": map[string]any{
+			"type": "file", "filename": path, "displayPath": filepath.Base(path),
+			"content": map[string]any{"type": contentType, "file": map[string]any{"filePath": path, "base64": "", "originalSize": 10}},
+		},
 	})
 }
 

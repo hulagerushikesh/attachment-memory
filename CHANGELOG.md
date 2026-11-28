@@ -1,5 +1,15 @@
 # Changes
 
+## 0.2.1
+
+- **Files you name from outside your project are now noted**, for example
+  `@~/Downloads/deploy.log` or `@~/Desktop/contract.pdf`. Files inside the
+  project are left alone, since they stay on disk for later sessions.
+- New proof in real Claude Code sessions for documents: a PDF attached to a
+  message and a log file named from outside the project are each noted and
+  recalled by a brand-new session, even after the original file is deleted.
+- Project folders are matched correctly on Windows.
+
 ## 0.2.0 — first public release
 
 - **Claude Code plugin.** Install with one line inside Claude Code. On first

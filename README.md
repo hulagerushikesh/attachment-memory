@@ -129,6 +129,22 @@ these commands. With the plugin, you can also just ask the assistant to
   projects find them only when you search all projects. Notes unused for 90
   days expire, pinned notes stay, and the store is capped at 20 MB.
 
+## What it notes
+
+| What you share | Noted? |
+|---|---|
+| Screenshots and images pasted into the chat | Yes, proven in real sessions |
+| PDFs and documents attached to a message | Yes, proven in real sessions |
+| Files you name from outside the project, like `@~/Downloads/deploy.log` | Yes, proven in real sessions |
+| Links you type or paste | Yes, proven in real sessions |
+| Video links (YouTube, Loom, Vimeo, video files) | Yes, noted as a video. The video itself is never watched |
+| Files inside your project, like `@src/config.json` | No. They stay on disk for later sessions to read |
+| Long text pasted straight into the chat | No. Claude Code keeps it as ordinary message text |
+| Screenshots the assistant takes itself | No. They aren't something you shared |
+
+A PDF named with `@` is always noted, but whether the assistant can read its
+text depends on Claude Code. If it couldn't, the note says so plainly.
+
 ## Supported tools
 
 | Tool | Status |
@@ -149,7 +165,10 @@ itself. No person is involved. It checks that:
 2. the same works after the session is shortened,
 3. the same picture pasted twice gives one note,
 4. a made-up key visible in a picture never reaches the store,
-5. another project doesn't see the note but finds it by search.
+5. another project doesn't see the note but finds it by search,
+6. a PDF attached to a message, and a log file named from outside the
+   project, are each recalled by a brand-new session, the log even after the
+   original file is deleted.
 
 `make proof-plugin` runs the check through the plugin route, including the
 download and checksum check, and confirms a tampered download is refused.

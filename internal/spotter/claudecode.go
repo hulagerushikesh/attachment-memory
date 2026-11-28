@@ -15,6 +15,7 @@ import (
 	_ "image/jpeg" // read picture sizes
 	_ "image/png"  // read picture sizes
 	"io"
+	"mime"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -40,6 +41,12 @@ type ccLine struct {
 		Type     string `json:"type"`
 		Filename string `json:"filename"`
 		FileSize int64  `json:"fileSize"`
+		Content  struct {
+			Type string `json:"type"` // text, pdf, image, ...
+			File struct {
+				OriginalSize int64 `json:"originalSize"`
+			} `json:"file"`
+		} `json:"content"`
 	} `json:"attachment"`
 }
 
@@ -97,7 +104,37 @@ func ScanClaudeCode(path string, offset int64) ([]store.Spotted, int64, error) {
 func interesting(raw []byte) bool {
 	return bytes.Contains(raw, []byte(`"image"`)) ||
 		bytes.Contains(raw, []byte(`"document"`)) ||
-		bytes.Contains(raw, []byte(`"pdf_reference"`))
+		bytes.Contains(raw, []byte(`"pdf_reference"`)) ||
+		(bytes.Contains(raw, []byte(`"type":"attachment"`)) && bytes.Contains(raw, []byte(`"type":"file"`)))
+}
+
+// fileShared turns a file the user named in a message (for example
+// "@~/Downloads/report.pdf") into an attachment. Path is set so the caller
+// can skip files that live inside the project, which stay on disk anyway.
+func fileShared(path, contentType string, size int64, when string) store.Spotted {
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		size = info.Size()
+	}
+	sp := store.Spotted{
+		Kind:        "file",
+		MediaType:   mime.TypeByExtension(strings.ToLower(filepath.Ext(path))),
+		Fingerprint: fileFingerprint(path, size),
+		Name:        filepath.Base(path),
+		Path:        path,
+		Bytes:       size,
+		MessageTime: when,
+		Position:    1,
+	}
+	if i := strings.Index(sp.MediaType, ";"); i >= 0 {
+		sp.MediaType = sp.MediaType[:i]
+	}
+	switch contentType {
+	case "pdf":
+		sp.Kind, sp.MediaType = "document", "application/pdf"
+	case "image":
+		sp.Kind = "picture"
+	}
+	return sp
 }
 
 func parseClaudeCodeLine(raw []byte) []store.Spotted {
@@ -117,6 +154,11 @@ func parseClaudeCodeLine(raw []byte) []store.Spotted {
 			MessageTime: line.Timestamp,
 			Position:    1,
 		}}
+	}
+
+	if line.Type == "attachment" && line.Attachment != nil && line.Attachment.Type == "file" && line.Attachment.Filename != "" {
+		a := line.Attachment
+		return []store.Spotted{fileShared(a.Filename, a.Content.Type, a.Content.File.OriginalSize, line.Timestamp)}
 	}
 
 	if line.Type != "user" {

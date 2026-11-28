@@ -163,6 +163,50 @@ func TestTheWholeJourney(t *testing.T) {
 	}
 }
 
+// A file named from outside the project (say, from Downloads) is something
+// the user shared. A file inside the project, or one of Claude Code's own
+// files, is not: it stays on disk for any later session.
+func TestNamedFilesCountOnlyWhenSharedFromOutside(t *testing.T) {
+	w := newWorld(t)
+	outside := filepath.Join(filepath.Dir(w.folder), "Downloads")
+	os.MkdirAll(outside, 0o700)
+	report := filepath.Join(outside, "report.pdf")
+	os.WriteFile(report, []byte("%PDF-1.4 quarterly"), 0o600)
+	log := filepath.Join(outside, "deploy.log")
+	os.WriteFile(log, []byte("job 3318 FAILED"), 0o600)
+	inside := filepath.Join(w.folder, "main.go")
+	os.WriteFile(inside, []byte("package main"), 0o600)
+	home, _ := os.UserHomeDir()
+
+	w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
+	when := w.now.Add(time.Minute).Format(time.RFC3339)
+	testkit.Append(t, w.record("s1"), testkit.UserLine(when, "look at these")+
+		testkit.FileLine(when, report, "pdf")+
+		testkit.FileLine(when, log, "text")+
+		testkit.FileLine(when, inside, "text")+
+		testkit.FileLine(when, filepath.Join(home, ".claude", "CLAUDE.md"), "text")+
+		testkit.FileLine(when, "/private/tmp/claude-502/x/tasks/abc.output", "text"))
+	w.now = w.now.Add(2 * time.Minute)
+	hold := w.fire("Stop", "s1", nil)
+
+	items, _ := w.st.List("", false, 0)
+	if len(items) != 2 {
+		t.Fatalf("%d attachments recorded, want 2 (the PDF and the log from outside the project)", len(items))
+	}
+	kinds := map[string]string{}
+	for _, it := range items {
+		kinds[it.Name] = it.Kind + " " + it.MediaType
+	}
+	if kinds["report.pdf"] != "document application/pdf" || !strings.HasPrefix(kinds["deploy.log"], "file") {
+		t.Errorf("wrong kinds: %v", kinds)
+	}
+	for _, want := range []string{"report.pdf", "deploy.log"} {
+		if !strings.Contains(hold, want) {
+			t.Errorf("the assistant was not asked about %s:\n%s", want, hold)
+		}
+	}
+}
+
 func TestSamePictureInALaterSessionUpdatesTheSameNote(t *testing.T) {
 	w := newWorld(t)
 	pic := testkit.PNG(7)

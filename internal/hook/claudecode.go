@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -148,6 +150,9 @@ func spot(st *store.Store, sess *store.Session, p payload, folder string) {
 	}
 	cutoff := sess.FirstSeen.Add(-backlogMargin)
 	for _, sp := range found {
+		if sp.Path != "" && !sharedFromOutside(sp.Path, folder) {
+			continue
+		}
 		backlog := false
 		if t, err := time.Parse(time.RFC3339, sp.MessageTime); err == nil {
 			backlog = t.Before(cutoff)
@@ -158,6 +163,27 @@ func spot(st *store.Store, sess *store.Session, p payload, folder string) {
 		_ = st.SetScanOffset(sess.ID, offset)
 		sess.ScanOffset = offset
 	}
+}
+
+// sharedFromOutside says whether a file the user named counts as something
+// they shared. A file inside the project stays on disk for any later session
+// to read, and files in Claude Code's own folders (its settings, memory and
+// task output) are not the user's attachments.
+func sharedFromOutside(path, folder string) bool {
+	path = filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	if path == folder || config.Within(path, folder) {
+		return false
+	}
+	if home, err := os.UserHomeDir(); err == nil && config.Within(path, filepath.Join(home, ".claude")) {
+		return false
+	}
+	if config.Within(path, config.Home()) {
+		return false
+	}
+	return !strings.Contains(filepath.ToSlash(path), "/tmp/claude-")
 }
 
 func cleanupDaily(st *store.Store, cfg config.Config) {

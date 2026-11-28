@@ -119,8 +119,12 @@ func (l *lab) ask(dir, resume, prompt string, pictures ...[]byte) reply {
 	l.t.Helper()
 	var content []any
 	for _, pic := range pictures {
-		content = append(content, map[string]any{"type": "image", "source": map[string]any{
-			"type": "base64", "media_type": "image/png", "data": base64.StdEncoding.EncodeToString(pic),
+		kind, media := "image", "image/png"
+		if bytes.HasPrefix(pic, []byte("%PDF")) {
+			kind, media = "document", "application/pdf" // attached the way the desktop app attaches a PDF
+		}
+		content = append(content, map[string]any{"type": kind, "source": map[string]any{
+			"type": "base64", "media_type": media, "data": base64.StdEncoding.EncodeToString(pic),
 		}})
 	}
 	content = append(content, map[string]any{"type": "text", "text": prompt})

@@ -34,10 +34,11 @@ type Store struct {
 
 // Spotted is one attachment found in a session record.
 type Spotted struct {
-	Kind        string // picture, document, link, video
+	Kind        string // picture, document, file, link, video
 	MediaType   string
 	Fingerprint string
 	Name        string
+	Path        string // where a named file lives; used to skip project files, never stored
 	URL         string
 	Bytes       int64
 	Width       int
