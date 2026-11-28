@@ -3,7 +3,7 @@ BIN     := $(BIN_DIR)/attachment-memory
 VERSION := $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' internal/config/config.go)
 TARGETS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64
 
-.PHONY: build test proof proof-documents proof-plugin dist install uninstall check-install validate
+.PHONY: build test proof proof-documents proof-plugin proof-codex dist install uninstall check-install validate
 
 build:
 	go build -o bin/attachment-memory ./cmd/attachment-memory
@@ -19,10 +19,15 @@ test:
 proof:
 	go test -tags e2e ./e2e/ -v -timeout 30m
 
-# The proof through the plugin route, exactly as a new user installs it.
+# PDFs and files shared from outside the project.
 proof-documents:
 	go test -tags e2e ./e2e/ -run TestDocuments -v -timeout 30m
 
+# Real Codex sessions through the plugin. Uses a little Codex allowance.
+proof-codex:
+	AM_PROOF_CODEX=1 go test -tags e2e ./e2e/ -run TestCodex -v -timeout 30m
+
+# The proof through the plugin route, exactly as a new user installs it.
 proof-plugin:
 	go test -tags e2e ./e2e/ -run TestPlugin -v -timeout 30m
 

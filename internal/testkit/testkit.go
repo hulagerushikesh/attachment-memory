@@ -138,6 +138,26 @@ func TextPDF(lines ...string) []byte {
 	return out.Bytes()
 }
 
+// CodexUserLine is a user message with pictures as Codex records it.
+func CodexUserLine(when, text string, pictures ...[]byte) string {
+	var content []any
+	for _, pic := range pictures {
+		content = append(content, map[string]any{"type": "input_text", "text": `<image name=[Image #1]>`})
+		content = append(content, map[string]any{"type": "input_image", "image_url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(pic)})
+	}
+	content = append(content, map[string]any{"type": "input_text", "text": text})
+	return line(map[string]any{"timestamp": when, "type": "response_item",
+		"payload": map[string]any{"type": "message", "role": "user", "content": content}})
+}
+
+// CodexToolPictureLine is a picture the assistant itself looked at in Codex.
+func CodexToolPictureLine(when string, pic []byte) string {
+	return line(map[string]any{"timestamp": when, "type": "response_item",
+		"payload": map[string]any{"type": "function_call_output", "output": []any{
+			map[string]any{"type": "input_image", "image_url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(pic)},
+		}}})
+}
+
 // FileLine is a file the user named in a message, such as "@report.pdf",
 // as Claude Code records it. contentType is "text", "pdf" or "image".
 func FileLine(when, path, contentType string) string {

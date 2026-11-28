@@ -1,14 +1,14 @@
 #!/bin/sh
-# Starts Attachment Memory for the Claude Code plugin.
+# Starts Attachment Memory for the plugin, in Claude Code or Codex.
 #
 # The plugin itself holds no program file. The first time it runs, this
 # script downloads the one program file for this computer from the project's
 # GitHub releases, checks it against the published checksum, and keeps it in
-# the plugin's own data folder. After that it starts the kept copy and never
+# ~/.attachment-memory/bin. After that it starts the kept copy and never
 # uses the network again.
 set -u
 
-VERSION="0.2.1"
+VERSION="0.3.0"
 REPO="hulagerushikesh/attachment-memory"
 
 fail() {
@@ -40,7 +40,8 @@ esac
 ext=""
 [ "$os" = windows ] && ext=".exe"
 
-dir="${AM_BIN_DIR:-${CLAUDE_PLUGIN_DATA:-$HOME/.attachment-memory}/bin}"
+# One shared place, so Claude Code and Codex use the same kept copy.
+dir="${AM_BIN_DIR:-${AM_HOME:-$HOME/.attachment-memory}/bin}"
 bin="$dir/attachment-memory-$VERSION$ext"
 
 if [ ! -x "$bin" ]; then

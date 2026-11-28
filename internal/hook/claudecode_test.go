@@ -363,3 +363,30 @@ func TestListStaysWithinItsBudget(t *testing.T) {
 		t.Errorf("list does not say how many notes exist:\n%s", index[:200])
 	}
 }
+
+func TestCodexGetsItsOwnShapes(t *testing.T) {
+	w := newWorld(t)
+	UseCodex()
+	t.Cleanup(func() { Codex, Tool, SaveTool = false, "claude-code", DirectSaveTool })
+
+	w.fire("SessionStart", "c1", map[string]any{"source": "startup"})
+	w.now = w.now.Add(time.Minute)
+	testkit.Append(t, w.record("c1"), testkit.CodexUserLine(w.stamp(), "look", testkit.PNG(9)))
+	w.now = w.now.Add(time.Minute)
+	out := w.fire("Stop", "c1", map[string]any{"stop_hook_active": false})
+	var reply struct {
+		Decision, Reason string
+	}
+	if err := json.Unmarshal([]byte(out), &reply); err != nil || reply.Decision != "block" || !strings.Contains(reply.Reason, CodexSaveTool) {
+		t.Fatalf("Codex needs decision block with the instruction as reason: %q", out)
+	}
+	if out := w.fire("PermissionRequest", "c1", map[string]any{"tool_name": "mcp__notes__note_save"}); !strings.Contains(out, `"behavior":"allow"`) {
+		t.Errorf("our save tool was not approved in Codex: %q", out)
+	}
+	if out := w.fire("PermissionRequest", "c1", map[string]any{"tool_name": "mcp__notes__note_delete"}); out != "" {
+		t.Errorf("deleting must keep the normal approval: %q", out)
+	}
+	if out := w.fire("PreCompact", "c1", nil); out != "" {
+		t.Errorf("Codex takes no summary instructions: %q", out)
+	}
+}

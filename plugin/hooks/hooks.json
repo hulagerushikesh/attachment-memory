@@ -30,7 +30,15 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "mcp__plugin_attachment-memory_notes__note_.*",
+        "matcher": "mcp__plugin_attachment-memory_notes__note_.*|mcp__notes__note_.*",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/attachment-memory\" hook claude-code --plugin", "timeout": 15 }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "mcp__plugin_attachment-memory_notes__note_.*|mcp__notes__note_.*",
         "hooks": [
           { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/attachment-memory\" hook claude-code --plugin", "timeout": 15 }
         ]

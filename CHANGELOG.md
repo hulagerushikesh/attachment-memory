@@ -1,5 +1,18 @@
 # Changes
 
+## 0.3.0 — Codex
+
+- **Works in Codex** (the Codex app and the Codex command line), through the
+  same plugin listing. Pictures and links you share in Codex are noted, and
+  a brand-new Codex session recalls them. Notes are shared between Claude
+  Code and Codex.
+- The note tools now start correctly in Codex, which doesn't tell plugin
+  tool servers where the plugin lives.
+- The program file is kept in one shared place, `~/.attachment-memory/bin`,
+  for both tools.
+- New proof in real Codex sessions: a screenshot and a YouTube link are each
+  noted and recalled by a new session.
+
 ## 0.2.1
 
 - **Files you name from outside your project are now noted**, for example

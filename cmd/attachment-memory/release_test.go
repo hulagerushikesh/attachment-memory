@@ -63,7 +63,7 @@ func TestReleaseFilesAgree(t *testing.T) {
 	}
 
 	hooks, _ := os.ReadFile("../../plugin/hooks/hooks.json")
-	if !regexp.MustCompile(`"matcher": "mcp__plugin_attachment-memory_notes__note_\.\*"`).Match(hooks) {
+	if !regexp.MustCompile(`"matcher": "mcp__plugin_attachment-memory_notes__note_\.\*\|mcp__notes__note_\.\*"`).Match(hooks) {
 		t.Error("the plugin's tool-approval step does not match its own note tools")
 	}
 }
