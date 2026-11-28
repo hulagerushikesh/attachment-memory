@@ -1,7 +1,7 @@
 BIN_DIR ?= $(HOME)/.attachment-memory/bin
 BIN     := $(BIN_DIR)/attachment-memory
 
-.PHONY: build test proof install uninstall
+.PHONY: build test proof install uninstall check-install
 
 build:
 	go build -o bin/attachment-memory ./cmd/attachment-memory
@@ -24,3 +24,7 @@ install:
 
 uninstall:
 	$(BIN) remove claude-code
+
+# Check the real install on this machine with one short Claude Code session.
+check-install:
+	AM_CHECK_INSTALL=1 go test -tags e2e ./e2e/ -run TestInstalled -v -timeout 10m
