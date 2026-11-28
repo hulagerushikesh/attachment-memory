@@ -1,0 +1,14 @@
+{
+  "name": "attachment-memory",
+  "displayName": "Attachment Memory",
+  "version": "0.2.0",
+  "description": "Keeps a short note for every screenshot, file and link you paste, so later sessions still know what it showed and what was decided. Local only, no tracking.",
+  "author": {
+    "name": "Attachment Memory contributors",
+    "url": "https://github.com/hulagerushikesh/attachment-memory"
+  },
+  "homepage": "https://github.com/hulagerushikesh/attachment-memory",
+  "repository": "https://github.com/hulagerushikesh/attachment-memory",
+  "license": "Apache-2.0",
+  "keywords": ["screenshots", "attachments", "memory", "compaction", "notes", "privacy"]
+}

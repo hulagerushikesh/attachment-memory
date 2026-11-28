@@ -1,7 +1,9 @@
 BIN_DIR ?= $(HOME)/.attachment-memory/bin
 BIN     := $(BIN_DIR)/attachment-memory
+VERSION := $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' internal/config/config.go)
+TARGETS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64
 
-.PHONY: build test proof install uninstall check-install
+.PHONY: build test proof proof-plugin dist install uninstall check-install validate
 
 build:
 	go build -o bin/attachment-memory ./cmd/attachment-memory
@@ -9,11 +11,33 @@ build:
 # Fast tests. No network, no AI tool needed.
 test:
 	go vet -tags e2e ./...
+	GOOS=windows go vet ./...
+	GOOS=linux go vet ./...
 	go test ./...
 
 # The full proof against real Claude Code. Uses a little Claude allowance.
 proof:
 	go test -tags e2e ./e2e/ -v -timeout 30m
+
+# The proof through the plugin route, exactly as a new user installs it.
+proof-plugin:
+	go test -tags e2e ./e2e/ -run TestPlugin -v -timeout 30m
+
+# One program file per system, plus checksums, as published in a release.
+dist:
+	rm -rf dist && mkdir -p dist
+	@for t in $(TARGETS); do \
+		os=$${t%/*}; arch=$${t#*/}; ext=""; [ $$os = windows ] && ext=".exe"; \
+		out=dist/attachment-memory_$(VERSION)_$${os}_$${arch}$$ext; \
+		echo "building $$out"; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o $$out ./cmd/attachment-memory || exit 1; \
+	done
+	cd dist && shasum -a 256 attachment-memory_* > checksums.txt
+
+# Check the plugin and listing files the way Claude Code reads them.
+validate:
+	claude plugin validate .
+	claude plugin validate ./plugin
 
 # Put the program somewhere permanent and connect it to Claude Code.
 install:

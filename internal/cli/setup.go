@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -55,6 +56,47 @@ func isOurs(command string) bool {
 	return strings.Contains(command, "attachment-memory") && strings.Contains(command, hookArgs)
 }
 
+// isOurEntry recognises our step in both shapes setup writes: one command
+// line, or (on Windows) a program path with its arguments listed apart.
+func isOurEntry(entry *ojson.Value) bool {
+	command := entry.Get("command").Str()
+	if isOurs(command) {
+		return true
+	}
+	args := entry.Get("args")
+	if args == nil || !args.IsArray {
+		return false
+	}
+	var parts []string
+	for _, a := range args.Items {
+		parts = append(parts, a.Str())
+	}
+	return strings.Contains(command, "attachment-memory") && strings.Join(parts, " ") == hookArgs
+}
+
+// pluginEnabled says whether the Attachment Memory plugin is switched on in
+// Claude Code, in which case the plugin, not setup, connects us.
+func pluginEnabled() bool {
+	data, err := os.ReadFile(settingsPath())
+	if err != nil {
+		return false
+	}
+	doc, err := ojson.Parse(data)
+	if err != nil {
+		return false
+	}
+	plugins := doc.Get("enabledPlugins")
+	if plugins == nil || !plugins.IsObject {
+		return false
+	}
+	for _, m := range plugins.Members {
+		if on, _ := m.Val.Scalar.(bool); on && strings.HasPrefix(m.Key, "attachment-memory@") {
+			return true
+		}
+	}
+	return false
+}
+
 // findClaude locates the Claude Code program, which we ask to register the
 // note tools so that we never edit its internal files ourselves.
 func findClaude() string {
@@ -65,9 +107,13 @@ func findClaude() string {
 		return path
 	}
 	home, _ := os.UserHomeDir()
+	exe := "claude"
+	if runtime.GOOS == "windows" {
+		exe = "claude.exe"
+	}
 	patterns := []string{
-		filepath.Join(home, ".vscode", "extensions", "anthropic.claude-code-*", "resources", "native-binary", "claude"),
-		filepath.Join(home, ".local", "bin", "claude"),
+		filepath.Join(home, ".vscode", "extensions", "anthropic.claude-code-*", "resources", "native-binary", exe),
+		filepath.Join(home, ".local", "bin", exe),
 	}
 	for _, pattern := range patterns {
 		matches, _ := filepath.Glob(pattern)
@@ -116,13 +162,29 @@ func setup(args []string, out io.Writer) error {
 		return fmt.Errorf("%s does not hold a settings object, so it was left untouched", path)
 	}
 
+	if pluginEnabled() {
+		fmt.Fprintln(out, "The Attachment Memory plugin is already installed in Claude Code, so nothing else is needed.")
+		return nil
+	}
+
 	removeOurs(doc) // so running setup twice never duplicates anything
-	command := fmt.Sprintf("%q %s", bin, hookArgs)
 	hooks := doc.Ensure("hooks", false)
 	for _, event := range hookEvents {
 		entry := ojson.Object()
 		entry.Set("type", ojson.String("command"))
-		entry.Set("command", ojson.String(command))
+		if runtime.GOOS == "windows" {
+			// Windows may run hook lines through PowerShell, which does not
+			// treat a quoted path as a program. Listing the arguments apart
+			// makes Claude Code start the program directly, with no shell.
+			entry.Set("command", ojson.String(bin))
+			args := ojson.Array()
+			for _, a := range strings.Fields(hookArgs) {
+				args.Items = append(args.Items, ojson.String(a))
+			}
+			entry.Set("args", args)
+		} else {
+			entry.Set("command", ojson.String(fmt.Sprintf("%q %s", bin, hookArgs)))
+		}
 		entry.Set("timeout", ojson.Number(15))
 		list := ojson.Array()
 		list.Items = append(list.Items, entry)
@@ -219,7 +281,7 @@ func removeOurs(doc *ojson.Value) bool {
 				}
 				var kept []*ojson.Value
 				for _, entry := range list.Items {
-					if isOurs(entry.Get("command").Str()) {
+					if isOurEntry(entry) {
 						changed = true
 						continue
 					}
@@ -319,7 +381,9 @@ func doctor(out io.Writer, st *store.Store) error {
 
 	bin, _ := selfPath()
 	data, err := os.ReadFile(settingsPath())
-	if err != nil {
+	if pluginEnabled() {
+		ok("Connected to Claude Code through the Attachment Memory plugin")
+	} else if err != nil {
 		bad("Claude Code settings not found at %s. Run: attachment-memory setup claude-code", settingsPath())
 	} else if doc, err := ojson.Parse(data); err != nil {
 		bad("Claude Code settings are not valid JSON: %v", err)
@@ -331,7 +395,7 @@ func doctor(out io.Writer, st *store.Store) error {
 					if list := group.Get("hooks"); list != nil {
 						for _, entry := range list.Items {
 							command := entry.Get("command").Str()
-							if isOurs(command) {
+							if isOurEntry(entry) {
 								found = true
 								if !strings.Contains(command, bin) {
 									stale = command

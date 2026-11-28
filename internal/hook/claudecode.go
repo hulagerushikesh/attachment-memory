@@ -19,8 +19,16 @@ import (
 // Tool is the name recorded against notes written through this adapter.
 const Tool = "claude-code"
 
+// The name of the save tool depends on how the program was installed:
+// through the user's settings, or as a Claude Code plugin, where Claude Code
+// prefixes the plugin and server names.
+const (
+	DirectSaveTool = "mcp__attachment-memory__note_save"
+	PluginSaveTool = "mcp__plugin_attachment-memory_notes__note_save"
+)
+
 // SaveTool is what the assistant calls to write a note.
-const SaveTool = "mcp__attachment-memory__note_save"
+var SaveTool = DirectSaveTool
 
 // Bin is the path of the installed program. When set, the assistant is told
 // how to save a note from a shell if the note tools are not loaded in its

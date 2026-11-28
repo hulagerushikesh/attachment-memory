@@ -1,0 +1,16 @@
+{
+  "name": "attachment-memory",
+  "description": "Attachment Memory: short, local notes for everything you paste into Claude Code.",
+  "owner": {
+    "name": "Attachment Memory contributors",
+    "url": "https://github.com/hulagerushikesh/attachment-memory"
+  },
+  "plugins": [
+    {
+      "name": "attachment-memory",
+      "source": "./plugin",
+      "description": "Keeps a short note for every screenshot, file and link you paste, so later sessions still know what it showed and what was decided. Local only, no tracking.",
+      "category": "productivity"
+    }
+  ]
+}

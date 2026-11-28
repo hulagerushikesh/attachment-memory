@@ -1,9 +1,12 @@
 # Attachment Memory — product design
 
-Status on 28 Nov 2026: release 0.1 is built, passes the full proof against
-real Claude Code, and is installed on the author's laptop. The week of real
-use has started; the capture-rate report is due after 5 Dec 2026. Nothing is
-published yet.
+Status on 28 Nov 2026: release 0.2, the first public release, is built and
+ready to publish. Anyone can install it as a Claude Code plugin with one line,
+or with an installer on macOS, Linux or Windows. The full proof passes against
+real Claude Code through both the plugin route and the settings route. It is
+waiting only on the owner's approval to publish the GitHub page and release.
+The week of real use on the author's laptop continues in parallel, with the
+capture-rate report due after 5 Dec 2026.
 
 ## 1. The product in one paragraph
 
@@ -260,6 +263,30 @@ One thing is still unknown: whether the desktop app loads the note tools the
 same way VS Code and the terminal do. The fallback above covers it either
 way, and the week of real use will show which path is taken.
 
+How 0.2 reaches people, as built:
+
+- **Plugin.** The repository is its own plugin listing. The plugin holds no
+  program file. On first use a small launcher downloads the one program file
+  for the computer from the GitHub release, checks it against the published
+  checksums, and keeps it in the plugin's data folder. The proof runs this
+  route for real against a release-shaped folder, and checks that a tampered
+  file is refused.
+- **Installers** for macOS and Linux, and for Windows, do the same download
+  and check, then run setup.
+- **Windows:** setup writes the program path and its arguments separately,
+  so Claude Code starts it directly whatever shell is present. The plugin
+  route needs a Unix shell, so on Windows the installer is the supported way.
+- **No double running:** when the plugin is on, steps left by an earlier
+  setup stay silent, and setup declines to add any.
+- **Automatic checks** on macOS, Linux and Windows for every change, and a
+  release job that builds six program files with checksums when a version
+  tag is pushed.
+
+The gate "proof passes on all three systems" is partly met. The full proof
+needs a signed-in Claude Code, so it runs on macOS here. Linux and Windows
+run the fast tests and the launcher and installer checks in the automatic
+checks.
+
 ## 15. Risks
 
 | Risk | Answer |
@@ -278,5 +305,5 @@ Taken, because they follow from the goals: free and open source, Apache 2.0,
 no tracking, one program file, the working name `attachment-memory` (free on
 GitHub and the package registries today).
 
-Yours, and not needed until release 0.2: publishing the code on a public
-GitHub page under your account.
+Yours, and now the only thing release 0.2 waits on: publishing the code on a
+public GitHub page under your account, and pushing the first release tag.

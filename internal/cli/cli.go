@@ -107,6 +107,11 @@ func runHook(args []string, stdin io.Reader, stdout io.Writer) {
 	if len(args) == 0 || args[0] != "claude-code" {
 		return
 	}
+	if len(args) > 1 && args[1] == "--plugin" {
+		hook.SaveTool = hook.PluginSaveTool
+	} else if pluginEnabled() {
+		return // the plugin does this job; never answer twice
+	}
 	st, err := store.Open(config.StorePath())
 	if err != nil {
 		logError(err)

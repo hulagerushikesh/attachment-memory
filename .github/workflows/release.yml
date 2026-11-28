@@ -1,0 +1,36 @@
+name: release
+
+# Push a tag such as v0.2.0 to publish one program file per system plus
+# checksums. The tag must match the version inside the program.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - name: Tag matches the program's version
+        run: |
+          want="$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/config/config.go)"
+          test "${GITHUB_REF_NAME}" = "v${want}" || { echo "tag ${GITHUB_REF_NAME} but program is ${want}"; exit 1; }
+      - name: Build
+        run: |
+          printf '#!/bin/sh\nshift 2; exec sha256sum "$@"\n' | sudo tee /usr/local/bin/shasum >/dev/null
+          sudo chmod +x /usr/local/bin/shasum
+          make dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --title "Attachment Memory ${GITHUB_REF_NAME}" \
+            --notes-file CHANGELOG.md

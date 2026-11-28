@@ -1,63 +1,182 @@
 # Attachment Memory
 
-Your AI coding assistant forgets what you paste. This fixes that.
+**Your AI coding assistant forgets what you paste. This fixes that.**
 
-When you paste a screenshot, a document or a link into an AI coding session,
-Attachment Memory keeps a short written note of what it showed and what was
-done with it. A later session, or the same session after it has been
-shortened, gets that note back without you pasting anything again.
+You paste a screenshot of an error into Claude Code, work through it, and
+decide what to do. Then the session is shortened, closed or replaced, and the
+picture is gone. Next time the assistant has no idea what the error said or
+what you agreed.
 
-- **Private.** Everything stays on your computer. No account, no cloud, no
-  usage tracking, no network connection.
-- **Small.** It keeps notes, never the original files.
-- **Automatic.** You paste as usual. Nothing to remember.
+Attachment Memory keeps a short written note for every screenshot, file and
+link you paste: what it showed, the exact details in it, why you shared it and
+what was decided. New sessions, and the same session after it is shortened,
+get those notes back automatically.
 
-Status: release 0.1, Claude Code only, not yet published. See
-[DESIGN.md](DESIGN.md) for the full design and what comes next.
+- **Private.** Everything stays in one file on your computer. No account, no
+  cloud, no usage tracking. See [PRIVACY.md](PRIVACY.md).
+- **Small.** It keeps notes, never your original files.
+- **Automatic.** You paste as usual. There is nothing to remember.
+- **Free and open source** under the Apache 2.0 licence.
 
-## Install (from this folder)
+## What it looks like
 
-Needs Go 1.24 or later to build.
+You paste a screenshot of a failed upload and say you'll raise the quota.
+Right after its answer, the assistant saves a note:
 
-```bash
-make install
+```
+A-0001  Storage upload error: disk quota exceeded on vol-7
+showed   Upload dialog with a red error banner
+details  ERROR 4471: disk quota exceeded on vol-7. Requested 62 GB, limit 40 GB.
+         2026-11-28 14:03 UTC, node stg-eu-2
+why      The upload failed and the user wanted to know why
+outcome  Decided to raise the quota on vol-7 to 80 GB
 ```
 
-This builds one program, places it in `~/.attachment-memory/bin/`, and
-connects it to Claude Code. Your settings are backed up first. To undo:
+A week later, in a brand-new session:
 
-```bash
-make uninstall
+> **You:** What was that storage error last week, and what did we decide?
+>
+> **Claude:** ERROR 4471 on vol-7, a disk quota problem: 62 GB requested
+> against a 40 GB limit. You decided to raise vol-7's quota to 80 GB.
+
+You didn't paste anything again. The note came back by itself.
+
+## Install
+
+### Claude Code plugin (macOS and Linux)
+
+Inside Claude Code, run:
+
+```
+/plugin install attachment-memory --marketplace hulagerushikesh/attachment-memory
 ```
 
-## Use
+On older Claude Code versions use two steps instead:
 
-Paste as usual. To look at your notes, run `~/.attachment-memory/bin/attachment-memory`
-with one of:
+```
+/plugin marketplace add hulagerushikesh/attachment-memory
+/plugin install attachment-memory@attachment-memory
+```
+
+Then start a new session. The first time it runs, the plugin downloads one
+small program file for your computer from this project's releases and checks
+it against the published checksum. After that it never uses the network.
+
+### Installer (macOS, Linux and Windows)
+
+macOS or Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hulagerushikesh/attachment-memory/main/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/hulagerushikesh/attachment-memory/main/install.ps1 | iex
+```
+
+The installer puts the program in `~/.attachment-memory/bin` and connects it
+to Claude Code. Your settings file is backed up first. Use either the plugin
+or the installer, not both. If both are present, the plugin does the work and
+the installer's steps stay quiet.
+
+### Remove
+
+- Plugin: `/plugin uninstall attachment-memory@attachment-memory`
+- Installer: `~/.attachment-memory/bin/attachment-memory remove claude-code`,
+  which puts your settings back exactly as they were.
+
+Your notes are kept either way. To delete them too, run
+`attachment-memory delete --everything`.
+
+## Using your notes
+
+Paste as usual. To look at or manage your notes, run the program with one of
+these commands. With the plugin, you can also just ask the assistant to
+"list my attachment notes".
 
 | Command | What it does |
 |---|---|
 | `list` | Notes for the current project (`--all` for every project) |
 | `show A-0042` | One note in full |
-| `search WORDS` | Notes containing all the words |
-| `pin A-0042` | Keep a note from expiring |
+| `search WORDS` | Notes containing all the words (`--all` for every project) |
+| `pin A-0042` / `unpin` | Keep a note from expiring |
 | `delete A-0042` | Delete a note, its fingerprint and its history |
-| `export` | Write notes out as text (`--json` for data) |
-| `stats` | Capture rate and other numbers |
-| `doctor` | Check that everything is connected |
+| `delete --everything` | Delete every note |
+| `export` | Write notes out as text (`--json` for data, `--out FILE`) |
+| `stats` | Capture rate and other numbers, on your machine only |
+| `doctor` | Check that everything is connected, in plain words |
 | `pause` / `resume` | Stop or restart capturing |
-| `exclude DIR` | Never capture in a folder |
+| `exclude DIR` / `include DIR` | Never capture in a folder, or allow it again |
 
-Notes unused for 90 days are deleted. Pinned notes stay. The store is capped
-at 20 MB.
+## How it works
 
-## Check it yourself
+- **Spotting.** At the end of each reply, it reads the new part of Claude
+  Code's own session record and finds what you pasted: pictures, PDFs and
+  documents. Links and videos come from your message text. Each attachment is
+  recognised by a fingerprint of its content, so pasting the same thing again
+  updates its note instead of making a second one.
+- **Writing the note.** If an attachment has no note yet, the assistant is
+  asked, once, to write one with its note tool. It's told to copy exact
+  numbers, error text, names and dates word for word, and never to copy
+  passwords, keys or tokens. Every note is also checked for secret-looking
+  text on the way in.
+- **Bringing it back.** When a session starts or is shortened, the assistant
+  gets a short list of that project's recent notes (at most 15 lines) and
+  opens any note in full when it needs it.
+- **Housekeeping.** Notes belong to the project folder they came from. Other
+  projects find them only when you search all projects. Notes unused for 90
+  days expire, pinned notes stay, and the store is capped at 20 MB.
+
+## Supported tools
+
+| Tool | Status |
+|---|---|
+| Claude Code on macOS and Linux (terminal and VS Code) | Supported, proven by the automated proof |
+| Claude Code on Windows | Through the installer; fast tests pass, full proof not yet run there |
+| Claude Code desktop app | Expected to work; not yet confirmed by the proof |
+| OpenAI Codex | Planned next |
+| GitHub Copilot, Gemini CLI, Cursor | Later, one at a time |
+
+## The proof
+
+`make proof` drives the real Claude Code program with pictures the test draws
+itself. No person is involved. It checks that:
+
+1. a brand-new session states the exact error number and decision from a
+   picture it was never shown,
+2. the same works after the session is shortened,
+3. the same picture pasted twice gives one note,
+4. a made-up key visible in a picture never reaches the store,
+5. another project doesn't see the note but finds it by search.
+
+`make proof-plugin` runs the check through the plugin route, including the
+download and checksum check, and confirms a tampered download is refused.
+
+`make test` runs the fast tests, which need nothing external.
+
+## Building from source
+
+Needs Go 1.24 or later.
 
 ```bash
-make test    # fast tests, nothing external
-make proof   # the full test against real Claude Code
+make test       # fast tests
+make install    # build, place in ~/.attachment-memory/bin, connect to Claude Code
+make dist       # one program file per system, plus checksums
 ```
 
-The proof sends a picture of a made-up error to a real session, closes it,
-opens a brand-new session, and checks that the new session can state the
-exact error number and what was decided, without being shown the picture.
+## Limits, stated plainly
+
+- A password with no label and an ordinary shape cannot be recognised by a
+  check. The instruction to the assistant is the first guard, the check is
+  the second.
+- It reads Claude Code's session record, whose layout isn't a published
+  format. If a Claude Code update changes it, capture stops quietly until a
+  fixed release. It never breaks your session.
+- After a reply that involved a paste, you may see one short extra line such
+  as "Saved note A-0003".
+
+## Licence
+
+Apache 2.0. See [LICENSE](LICENSE).

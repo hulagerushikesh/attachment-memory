@@ -38,6 +38,8 @@ type lab struct {
 	home    string
 	project string
 	mcp     string
+	args    []string // how Claude Code is started for this route
+	env     []string // extra settings for the program, beyond its store
 }
 
 func findClaude(t *testing.T) string {
@@ -81,6 +83,7 @@ func newLab(t *testing.T) *lab {
 	if err := os.WriteFile(l.mcp, server, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	l.args = []string{"--setting-sources", "project", "--mcp-config", l.mcp, "--strict-mcp-config"}
 	return l
 }
 
@@ -123,8 +126,7 @@ func (l *lab) ask(dir, resume, prompt string, pictures ...[]byte) reply {
 	content = append(content, map[string]any{"type": "text", "text": prompt})
 	message, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
 
-	args := []string{"-p", "--model", "haiku", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--setting-sources", "project", "--mcp-config", l.mcp, "--strict-mcp-config"}
+	args := append([]string{"-p", "--model", "haiku", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}, l.args...)
 	if resume != "" {
 		args = append(args, "--resume", resume)
 	}
@@ -133,7 +135,7 @@ func (l *lab) ask(dir, resume, prompt string, pictures ...[]byte) reply {
 	cmd := exec.CommandContext(ctx, l.claude, args...)
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(append(message, '\n'))
-	cmd.Env = append(cleanEnv(), "AM_HOME="+l.home)
+	cmd.Env = append(append(cleanEnv(), "AM_HOME="+l.home), l.env...)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {

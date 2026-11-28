@@ -1,0 +1,63 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go vet -tags e2e ./...
+      - run: go test ./...
+      - name: Launcher and installer scripts parse
+        if: runner.os != 'Windows'
+        run: |
+          sh -n plugin/scripts/attachment-memory
+          sh -n install.sh
+
+  # The plugin path end to end, minus the AI: the launcher downloads the
+  # program from a release-shaped folder, checks it, and the program answers.
+  launcher:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build release files
+        run: |
+          if ! command -v shasum >/dev/null; then printf '#!/bin/sh\nshift 2; exec sha256sum "$@"\n' | sudo tee /usr/local/bin/shasum >/dev/null; sudo chmod +x /usr/local/bin/shasum; fi
+          make dist
+      - name: Launcher downloads, verifies and runs the program
+        run: |
+          export AM_BIN_DIR="$RUNNER_TEMP/bin" AM_HOME="$RUNNER_TEMP/home"
+          export AM_DOWNLOAD_BASE="file://$PWD/dist"
+          plugin/scripts/attachment-memory version | grep -x "$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/config/config.go)"
+          printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"mcp__plugin_attachment-memory_notes__note_save"}' \
+            | plugin/scripts/attachment-memory hook claude-code --plugin | grep -q '"allow"'
+      - name: Installer installs and connects in a sandbox
+        run: |
+          export AM_HOME="$RUNNER_TEMP/am" CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude" AM_CLAUDE_BIN=/usr/bin/true
+          export AM_DOWNLOAD_BASE="file://$PWD/dist"
+          sh install.sh
+          grep -q 'hook claude-code' "$CLAUDE_CONFIG_DIR/settings.json"
+          "$AM_HOME/bin/attachment-memory" remove claude-code
+          ! grep -q 'attachment-memory' "$CLAUDE_CONFIG_DIR/settings.json"
