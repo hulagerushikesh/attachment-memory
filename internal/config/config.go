@@ -9,7 +9,7 @@ import (
 )
 
 // Version is the product version.
-const Version = "0.3.0"
+const Version = "0.3.1"
 
 // Config is everything a user can change.
 type Config struct {

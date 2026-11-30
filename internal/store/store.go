@@ -157,6 +157,8 @@ CREATE TABLE IF NOT EXISTS attachment (
   UNIQUE(fingerprint, folder)
 );
 CREATE INDEX IF NOT EXISTS attachment_folder ON attachment(folder, last_used);
+-- Clean-up picks the least recently used unpinned notes first.
+CREATE INDEX IF NOT EXISTS attachment_age ON attachment(pinned, last_used, id);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS note_fts USING fts5(
   title, showed, details, why, outcome,
@@ -217,6 +219,10 @@ CREATE TABLE IF NOT EXISTS event (
   info TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS event_kind ON event(kind, at);
+-- Deleting a note removes its history and session links; without these,
+-- each deletion reads the whole table.
+CREATE INDEX IF NOT EXISTS event_attachment ON event(attachment_id);
+CREATE INDEX IF NOT EXISTS session_item_attachment ON session_item(attachment_id);
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `
@@ -621,12 +627,12 @@ func (s *Store) SaveNote(id int64, f Fields, tool string) (Item, bool, error) {
 }
 
 // folderClause matches a folder and everything inside it. Both separators
-// are accepted, since Windows paths may use either; the backslash is itself
-// the escape character in the pattern, so it is escaped too.
+// are accepted, since Windows paths may use either. Ranges are used rather
+// than patterns so the folder index is used: everything inside "/p/a" sorts
+// from "/p/a/" up to "/p/a0", as "0" follows "/" (and "]" follows "\").
 func folderClause(folder string) (string, []any) {
-	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(folder)
-	return `(folder = ? OR folder LIKE ? ESCAPE '\' OR folder LIKE ? ESCAPE '\')`,
-		[]any{folder, esc + `/%`, esc + `\\%`}
+	return `(folder = ? OR (folder >= ? AND folder < ?) OR (folder >= ? AND folder < ?))`,
+		[]any{folder, folder + "/", folder + "0", folder + `\`, folder + "]"}
 }
 
 // List returns items, most recently used first. An empty folder means all.
@@ -774,41 +780,55 @@ func (s *Store) SizeBytes() int64 {
 	return (pages - free) * size
 }
 
+// Clean-up runs when a session starts, so it must never hold one up for
+// long. A large backlog (after a long break, or a lowered limit) is worked
+// off over several starts instead: each run stops after CleanupBudget, or
+// after CleanupLimit notes, whichever comes first.
+var (
+	CleanupBudget = 300 * time.Millisecond
+	CleanupLimit  = 100000
+)
+
+// cleanupBatch is how many notes are removed in one transaction.
+const cleanupBatch = 100
+
 // Cleanup deletes notes unused for expireDays, then the least recently
-// used ones until the store fits under maxMB. Pinned notes always stay.
-func (s *Store) Cleanup(expireDays, maxMB int) (int, error) {
-	removed := 0
+// used ones until the store fits under maxMB. Pinned notes always stay. It
+// reports how many notes it removed and whether it finished; when it did
+// not, the rest is left for the next run.
+func (s *Store) Cleanup(expireDays, maxMB int) (removed int, finished bool, err error) {
+	began := time.Now()
+	room := func() bool { return removed < CleanupLimit && time.Since(began) < CleanupBudget }
 	cutoff := s.Now().UTC().AddDate(0, 0, -expireDays).Format(time.RFC3339)
-	rows, err := s.db.Query(`SELECT id FROM attachment WHERE pinned=0 AND last_used < ?`, cutoff)
-	if err != nil {
-		return 0, err
-	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		_ = rows.Scan(&id)
-		ids = append(ids, id)
-	}
-	rows.Close()
-	for _, id := range ids {
-		if s.Delete(id) == nil {
-			removed++
-			s.Event("expired", "", 0, "age")
+	for {
+		if !room() {
+			return removed, false, nil
+		}
+		n, err := s.removeOldest(min(cleanupBatch, CleanupLimit-removed), "age", cutoff)
+		removed += n
+		if err != nil {
+			return removed, false, err
+		}
+		if n == 0 {
+			break
 		}
 	}
 
 	limit := int64(maxMB) * 1024 * 1024
 	for s.SizeBytes() > limit {
-		var id int64
-		err := s.db.QueryRow(`SELECT id FROM attachment WHERE pinned=0 ORDER BY last_used ASC, id ASC LIMIT 1`).Scan(&id)
+		if !room() {
+			return removed, false, nil
+		}
+		// Small steps, because the space a note takes is only known after it
+		// is gone.
+		n, err := s.removeOldest(min(50, CleanupLimit-removed), "size", "")
+		removed += n
 		if err != nil {
+			return removed, false, err
+		}
+		if n == 0 {
 			break // only pinned notes are left
 		}
-		if s.Delete(id) != nil {
-			break
-		}
-		removed++
-		s.Event("expired", "", 0, "size")
 	}
 
 	// Housekeeping that holds no note text.
@@ -816,7 +836,55 @@ func (s *Store) Cleanup(expireDays, maxMB int) (int, error) {
 	_, _ = s.db.Exec(`DELETE FROM event WHERE at < ?`, old)
 	_, _ = s.db.Exec(`DELETE FROM session WHERE last_seen < ?`, old)
 	_, _ = s.db.Exec(`DELETE FROM session_item WHERE session_id NOT IN (SELECT session_id FROM session)`)
-	return removed, nil
+	return removed, true, nil
+}
+
+// removeOldest deletes up to n of the least recently used unpinned notes in
+// one transaction, each with its history, and records why they went. With a
+// cutoff, only notes last used before it are removed.
+func (s *Store) removeOldest(n int, why, cutoff string) (int, error) {
+	query := `SELECT id FROM attachment WHERE pinned=0`
+	args := []any{}
+	if cutoff != "" {
+		query += ` AND last_used < ?`
+		args = append(args, cutoff)
+	}
+	query += ` ORDER BY last_used ASC, id ASC LIMIT ?`
+	args = append(args, n)
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return 0, err
+	}
+	var ids []any
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	in := "(" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ")"
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM event WHERE attachment_id IN `+in, ids...); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`DELETE FROM attachment WHERE id IN `+in, ids...); err != nil {
+		return 0, err
+	}
+	for range ids {
+		s.event(tx, "expired", "", 0, why)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(ids), nil
 }
 
 // Meta reads a small stored value.

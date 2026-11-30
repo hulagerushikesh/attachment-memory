@@ -1,7 +1,9 @@
 package store
 
 import (
+	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -188,7 +190,7 @@ func TestOldNotesExpireAndPinnedStay(t *testing.T) {
 	note(t, st, recent.ID, "Recent", "x3")
 
 	st.Now = func() time.Time { return now }
-	removed, err := st.Cleanup(90, 20)
+	removed, _, err := st.Cleanup(90, 20)
 	if err != nil || removed != 1 {
 		t.Fatalf("removed %d (err %v), want 1", removed, err)
 	}
@@ -214,7 +216,7 @@ func TestOpeningANoteKeepsItAlive(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.Now = func() time.Time { return now }
-	if removed, _ := st.Cleanup(90, 20); removed != 0 {
+	if removed, _, _ := st.Cleanup(90, 20); removed != 0 {
 		t.Error("a recently opened note expired")
 	}
 }
@@ -232,7 +234,7 @@ func TestSizeCapDropsLeastRecentlyUsedFirst(t *testing.T) {
 		ids = append(ids, item.ID)
 	}
 	st.Pin(ids[0], true)
-	removed, err := st.Cleanup(90, 1)
+	removed, _, err := st.Cleanup(90, 1)
 	if err != nil || removed == 0 {
 		t.Fatalf("nothing removed over the cap (err %v)", err)
 	}
@@ -351,5 +353,64 @@ func TestLabels(t *testing.T) {
 	}
 	if Label(42) != "A-0042" {
 		t.Error(Label(42))
+	}
+}
+
+func TestCleanupWorksOffABigBacklogInSteps(t *testing.T) {
+	st := open(t)
+	defer func(n int) { CleanupLimit = n }(CleanupLimit)
+	CleanupLimit = 30
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	st.Now = func() time.Time { return now.AddDate(0, 0, -100) }
+	for i := 0; i < 70; i++ {
+		item := see(t, st, fmt.Sprintf("fp%d", i), "/p/a", "s1", fmt.Sprintf("2026-08-20T10:%02d:00Z", i%60))
+		note(t, st, item.ID, "Old", "x")
+		st.Event("opened", "", item.ID, "")
+	}
+	st.Now = func() time.Time { return now }
+	for run, want := range []int{30, 30, 10} {
+		removed, finished, err := st.Cleanup(90, 20)
+		if err != nil || removed != want || finished != (run == 2) {
+			t.Fatalf("run %d removed %d, finished %v (err %v), want %d", run, removed, finished, err, want)
+		}
+	}
+	defer func(d time.Duration) { CleanupBudget = d }(CleanupBudget)
+	CleanupBudget = 0
+	if removed, finished, _ := st.Cleanup(90, 20); removed != 0 || finished {
+		t.Errorf("with no time left, nothing should be removed and the run left unfinished")
+	}
+	var left int
+	st.db.QueryRow(`SELECT COUNT(*) FROM event WHERE attachment_id IS NOT NULL`).Scan(&left)
+	if left != 0 {
+		t.Errorf("%d history rows of deleted notes were kept", left)
+	}
+	if got, _ := st.Stats(""); got.Expired != 70 {
+		t.Errorf("expired count %d, want 70", got.Expired)
+	}
+}
+
+func TestFolderMatchingTakesInsideFoldersOnly(t *testing.T) {
+	st := open(t)
+	for i, folder := range []string{"/p/a", "/p/a/sub", `C:\p\a\sub`, "/p/ab", "/p/a_b", "/p/a0", `C:\p\a`} {
+		item := see(t, st, fmt.Sprintf("fp%d", i), folder, "s1", "2026-11-28T10:00:00Z")
+		note(t, st, item.ID, folder, "x")
+	}
+	names := func(folder string) string {
+		items, _ := st.List(folder, true, 0)
+		var got []string
+		for _, it := range items {
+			got = append(got, it.Folder)
+		}
+		sort.Strings(got)
+		return strings.Join(got, " ")
+	}
+	if got := names("/p/a"); got != "/p/a /p/a/sub" {
+		t.Errorf("/p/a matched %q", got)
+	}
+	if got := names(`C:\p\a`); got != `C:\p\a C:\p\a\sub` {
+		t.Errorf(`C:\p\a matched %q`, got)
+	}
+	if n, _ := st.Count("/p/a_b"); n != 1 {
+		t.Errorf("/p/a_b counted %d, want 1", n)
 	}
 }

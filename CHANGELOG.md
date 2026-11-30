@@ -1,5 +1,21 @@
 # Changes
 
+## 0.3.1
+
+- **Clean-up never holds up a new session.** Expiring old notes used to slow
+  down sharply as the store grew: in a test with a million notes, one session
+  start was held up for more than five minutes. Clean-up now works in short
+  steps of at most about a third of a second, and carries on at the next
+  start when there is more to do.
+- **Faster lists with very large stores.** Finding a project's notes now uses
+  the store's index. With a million notes, starting a session takes about
+  0.03 seconds instead of about 1 second.
+- **Clearer notes in Codex.** When a note is drafted from the conversation,
+  its title now comes from the assistant's answer, for example "Error 7342
+  means the PDF renderer ran out of memory" instead of "Shared in Codex:
+  picture". The file list Codex adds in front of your message, with
+  temporary file locations, is no longer copied into the note.
+
 ## 0.3.0 — Codex
 
 - **Works in Codex** (the Codex app and the Codex command line), through the

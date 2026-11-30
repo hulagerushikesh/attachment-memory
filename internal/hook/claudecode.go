@@ -290,7 +290,9 @@ func cleanupDaily(st *store.Store, cfg config.Config) {
 		return
 	}
 	st.SetMeta("last_cleanup", today)
-	_, _ = st.Cleanup(cfg.ExpireDays, cfg.MaxMB)
+	if _, finished, _ := st.Cleanup(cfg.ExpireDays, cfg.MaxMB); !finished {
+		st.SetMeta("last_cleanup", "") // more to do: carry on at the next start
+	}
 }
 
 func giveIndex(out io.Writer, st *store.Store, cfg config.Config, session, folder, why string) error {
@@ -351,15 +353,22 @@ func endOfReply(out io.Writer, st *store.Store, cfg config.Config, sess store.Se
 func draftNotes(st *store.Store, session, reply string, asks []store.Ask) {
 	prompt := ""
 	if kept := st.Meta(codexPromptKey); strings.HasPrefix(kept, session+"\n") {
-		prompt = strings.TrimPrefix(kept, session+"\n")
+		prompt = userWords(strings.TrimPrefix(kept, session+"\n"))
 	}
 	reply = strings.TrimSpace(reply)
 	for _, a := range asks {
 		if a.Reason != "new" || a.Item.HasNote() {
 			continue
 		}
+		title := firstSentence(reply)
+		if title == "" {
+			title = firstSentence(prompt)
+		}
+		if title == "" {
+			title = "Shared in Codex: " + render.What(a.Item)
+		}
 		f := store.Fields{
-			Title:  "Shared in Codex: " + render.What(a.Item),
+			Title:  title,
 			Showed: render.What(a.Item),
 		}
 		if reply != "" {
@@ -377,6 +386,43 @@ func draftNotes(st *store.Store, session, reply string, asks []store.Ask) {
 			st.Event("draft_saved", session, a.Item.ID, "")
 		}
 	}
+}
+
+// userWords keeps only what the user typed. When files come with a message,
+// Codex puts its own list of them, with their temporary locations on disk,
+// in front of the message and marks the message "## My request:".
+func userWords(prompt string) string {
+	if i := strings.LastIndex(prompt, "## My request:"); i >= 0 {
+		return strings.TrimSpace(prompt[i+len("## My request:"):])
+	}
+	if strings.HasPrefix(strings.TrimSpace(prompt), "# Files mentioned by the user") {
+		return "" // a file list with no message of the user's in it
+	}
+	return strings.TrimSpace(prompt)
+}
+
+// titleMax is the longest a drafted title gets, in characters.
+const titleMax = 90
+
+// firstSentence makes a short title from the start of a text: its first
+// sentence, without code marks, cut at a word if it is long.
+func firstSentence(text string) string {
+	text = strings.Join(strings.Fields(strings.ReplaceAll(text, "`", "")), " ")
+	text = strings.TrimLeft(text, "#*-> ")
+	for i, r := range text {
+		if (r == '.' || r == '!' || r == '?') && (i+1 == len(text) || text[i+1] == ' ') {
+			text = text[:i]
+			break
+		}
+	}
+	if runes := []rune(text); len(runes) > titleMax {
+		cut := string(runes[:titleMax])
+		if sp := strings.LastIndex(cut, " "); sp > titleMax/2 {
+			cut = cut[:sp]
+		}
+		text = strings.TrimRight(cut, " ,;:") + "…"
+	}
+	return text
 }
 
 // fresh0 is the label of the first attachment that still needs a note.
