@@ -83,6 +83,12 @@ Then two one-time steps:
 Notes are shared between Claude Code and Codex: something you paste in one
 is known in the other.
 
+To update later, refresh the marketplace and add the plugin again
+(`codex plugin marketplace upgrade`, then the `codex plugin add` line above).
+Then quit Codex fully and reopen it, and check `/hooks` that Attachment
+Memory's steps are still on. Until then, new chats keep running the old
+version's steps, or none.
+
 ### Installer (macOS, Linux and Windows)
 
 macOS or Linux:
