@@ -1,5 +1,14 @@
 # Changes
 
+## 0.3.2
+
+- **Codex drafts get a proper note later.** When a picture that so far has
+  only an automatic Codex draft is shared again in Claude Code, the
+  assistant is asked to write the whole note, not just update what was
+  decided. The vague draft title and wording are replaced.
+- The plugin has an icon for plugin directories.
+- Confirmed in real use in the Claude desktop app.
+
 ## 0.3.1
 
 - **Clean-up never holds up a new session.** Expiring old notes used to slow

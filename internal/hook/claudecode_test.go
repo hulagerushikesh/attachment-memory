@@ -448,3 +448,18 @@ func TestDraftTitlesAreShortAndPlain(t *testing.T) {
 		t.Errorf("a plain message should be kept: %q", got)
 	}
 }
+
+func TestADraftSharedAgainAsksForAWholeNote(t *testing.T) {
+	draft := store.Item{ID: 66, Kind: "picture", Title: "Shared in Codex: picture", NoteTool: DraftTool}
+	made := time.Date(2026, 11, 30, 9, 4, 26, 0, time.UTC)
+	draft.NoteCreated = &made
+	text := HoldText([]store.Ask{{Item: draft, Reason: "again"}})
+	if !strings.Contains(text, "write the whole note") || !strings.Contains(text, "- details:") {
+		t.Errorf("a Codex draft shared again should get a full note request:\n%s", text)
+	}
+	written := draft
+	written.NoteTool = "claude-code"
+	if text := HoldText([]store.Ask{{Item: written, Reason: "again"}}); strings.Contains(text, "write the whole note") {
+		t.Errorf("a written note shared again needs only its outcome updated:\n%s", text)
+	}
+}

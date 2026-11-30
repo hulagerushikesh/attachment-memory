@@ -1,7 +1,7 @@
 {
   "name": "attachment-memory",
   "displayName": "Attachment Memory",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Keeps a short note for every screenshot, file and link you paste, so later sessions still know what it showed and what was decided. Works in Claude Code and Codex. Local only, no tracking.",
   "author": {
     "name": "Attachment Memory contributors",

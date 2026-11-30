@@ -178,7 +178,7 @@ text depends on Claude Code. If it couldn't, the note says so plainly.
 |---|---|
 | Claude Code on macOS and Linux (terminal and VS Code) | Supported, proven by the automated proof |
 | Claude Code on Windows | Through the installer; fast tests pass, full proof not yet run there |
-| Claude Code desktop app | Expected to work; not yet confirmed by the proof |
+| Claude Code in the Claude desktop app (macOS) | Supported, confirmed in real use: a picture noted in Codex was recognised, updated and recalled by a new session |
 | OpenAI Codex (app and command line) on macOS and Linux | Supported through the plugin, with one limit (see Limits) |
 | GitHub Copilot, Gemini CLI, Cursor | Later, one at a time |
 

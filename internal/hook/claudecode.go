@@ -450,7 +450,14 @@ func HoldText(asks []store.Ask) string {
 				where = fmt.Sprintf(" — in the user's message at %s", clock)
 			}
 		}
-		switch a.Reason {
+		reason := a.Reason
+		if reason == "again" && a.Item.NoteTool == DraftTool {
+			// Only a draft made in Codex exists; ask for a proper note
+			// now that an assistant can see the attachment.
+			reason = "new"
+			where += " (so far it has only an automatic draft; write the whole note)"
+		}
+		switch reason {
 		case "new":
 			fresh = append(fresh, fmt.Sprintf("- %s: %s%s", a.Item.Label(), render.What(a.Item), where))
 		case "again":

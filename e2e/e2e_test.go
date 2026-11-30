@@ -94,7 +94,10 @@ func (l *lab) makeProject(dir string) {
 	os.MkdirAll(filepath.Join(dir, ".git"), 0o700)
 	os.MkdirAll(filepath.Join(dir, ".claude"), 0o700)
 	step := map[string]any{"hooks": []any{map[string]any{
-		"type": "command", "command": `"` + l.bin + `" hook claude-code`, "timeout": 15,
+		// An empty settings folder for our program only, so a copy of the
+		// plugin installed on this machine doesn't make these steps stand
+		// aside (Claude Code itself runs with project settings only).
+		"type": "command", "command": `CLAUDE_CONFIG_DIR="` + filepath.Join(filepath.Dir(l.home), "no-claude-settings") + `" "` + l.bin + `" hook claude-code`, "timeout": 15,
 	}}}
 	approval := map[string]any{"matcher": hook.ToolMatcher, "hooks": step["hooks"]}
 	settings, _ := json.MarshalIndent(map[string]any{
