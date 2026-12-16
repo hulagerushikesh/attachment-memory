@@ -180,7 +180,7 @@ func TestNamedFilesCountOnlyWhenSharedFromOutside(t *testing.T) {
 
 	w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
 	when := w.now.Add(time.Minute).Format(time.RFC3339)
-	testkit.Append(t, w.record("s1"), testkit.UserLine(when, "look at these")+
+	testkit.Append(t, w.record("s1"), testkit.UserLine(when, "look at @~/Downloads/report.pdf @~/Downloads/deploy.log @main.go @~/.claude/CLAUDE.md @/private/tmp/claude-502/x/tasks/abc.output")+
 		testkit.FileLine(when, report, "pdf")+
 		testkit.FileLine(when, log, "text")+
 		testkit.FileLine(when, inside, "text")+
@@ -461,5 +461,75 @@ func TestADraftSharedAgainAsksForAWholeNote(t *testing.T) {
 	written.NoteTool = "claude-code"
 	if text := HoldText([]store.Ask{{Item: written, Reason: "again"}}); strings.Contains(text, "write the whole note") {
 		t.Errorf("a written note shared again needs only its outcome updated:\n%s", text)
+	}
+}
+
+// When a long session is shortened, Claude Code attaches the files it was
+// working on by itself. The user shared none of them.
+func TestFilesClaudeAttachesItselfAreNotShared(t *testing.T) {
+	w := newWorld(t)
+	outside := filepath.Join(filepath.Dir(w.folder), "other", "audit.py")
+	os.MkdirAll(filepath.Dir(outside), 0o700)
+	os.WriteFile(outside, []byte("print()"), 0o600)
+	w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
+	w.now = w.now.Add(time.Minute)
+	summary := `{"type":"user","isCompactSummary":true,"timestamp":"` + w.stamp() + `","message":{"content":"Edited @audit.py earlier"}}` + "\n"
+	testkit.Append(t, w.record("s1"), testkit.UserLine(w.stamp(), "fix the audit, mail me @home")+summary+
+		testkit.FileLine(w.stamp(), outside, "text"))
+	w.fire("SessionStart", "s1", map[string]any{"source": "compact"})
+	testkit.Append(t, w.record("s1"), testkit.UserLine(w.stamp(), "what is next?")+testkit.FileLine(w.stamp(), outside, "text"))
+	if out := w.fire("Stop", "s1", nil); out != "" {
+		t.Errorf("a plain question led to a request: %q", out)
+	}
+	if items, _ := w.st.List("", false, 0); len(items) != 0 {
+		t.Errorf("files the user never named were recorded: %+v", items)
+	}
+}
+
+// Coming back to a session days later must not bring up everything that was
+// shared in it while nobody was watching.
+func TestComingBackToAnOldSessionAsksOnlyAboutNewThings(t *testing.T) {
+	w := newWorld(t)
+	w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
+	w.now = w.now.Add(time.Hour)
+	w.paste("s1", "seen but never noted", testkit.PNG(1))
+	w.fire("UserPromptSubmit", "s1", map[string]any{"prompt": "go on"})
+	for seed := 2; seed < 9; seed++ { // the plugin was off for these
+		w.now = w.now.Add(time.Hour)
+		w.paste("s1", "old", testkit.PNG(seed))
+	}
+	w.now = w.now.Add(18 * 24 * time.Hour)
+	w.fire("SessionStart", "s1", map[string]any{"source": "resume"})
+	w.fire("UserPromptSubmit", "s1", map[string]any{"prompt": "what is next?"})
+	w.paste("s1", "what is next?")
+	w.now = w.now.Add(time.Minute)
+	if out := w.fire("Stop", "s1", nil); out != "" {
+		t.Fatalf("a plain question led to a request about old pictures: %q", out)
+	}
+	w.fire("UserPromptSubmit", "s1", map[string]any{"prompt": "and this?"})
+	w.paste("s1", "and this?", testkit.PNG(50), testkit.PNG(51))
+	w.now = w.now.Add(3 * time.Hour) // a long reply, shortened on the way
+	w.fire("SessionStart", "s1", map[string]any{"source": "compact"})
+	hold := holdText(t, w.fire("Stop", "s1", nil))
+	if !strings.Contains(hold, "shared 2 attachment(s)") || !strings.Contains(hold, "ONE call") {
+		t.Errorf("want one request for just the two new pictures:\n%s", hold)
+	}
+}
+
+func TestPlainRepliesNeverLeadToARequest(t *testing.T) {
+	w := newWorld(t)
+	w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
+	w.paste("s1", "look", testkit.PNG(1))
+	w.fire("Stop", "s1", nil)
+	if _, _, err := w.st.SaveNote(w.onlyItem().ID, store.Fields{Title: "x"}, "claude-code"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 40; i++ {
+		w.now = w.now.Add(time.Minute)
+		w.fire("UserPromptSubmit", "s1", map[string]any{"prompt": "question"})
+		w.paste("s1", "question")
+		if out := w.fire("Stop", "s1", nil); out != "" {
+			t.Fatalf("reply %d led to a request: %q", i, out)
+		}
 	}
 }

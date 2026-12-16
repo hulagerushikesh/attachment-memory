@@ -157,7 +157,17 @@ func Run(in io.Reader, out io.Writer, st *store.Store, cfg config.Config) error 
 		return err
 	}
 	st.SetMeta("last_event", st.Now().UTC().Format(time.RFC3339))
+	if p.Event == "SessionStart" && p.Source != "compact" {
+		// A session opened or come back to: what was shared earlier is the
+		// past, and asking about it now would only interrupt the user.
+		_ = st.DropPending(sess.ID)
+		_ = st.StartTurn(sess.ID)
+		sess.TurnStarted = st.Now()
+	}
 	spot(st, &sess, p, folder)
+	if p.Event == "UserPromptSubmit" {
+		_ = st.StartTurn(sess.ID) // after spotting, so an interrupted message still counts
+	}
 
 	switch p.Event {
 	case "SessionStart":
@@ -246,7 +256,15 @@ func spot(st *store.Store, sess *store.Session, p payload, folder string) {
 	if err != nil {
 		return // no record yet, which is normal at session start
 	}
-	cutoff := sess.FirstSeen.Add(-backlogMargin)
+	// Only what came with the user's current message is asked about.
+	began := sess.TurnStarted
+	if began.IsZero() {
+		began = st.Now().Add(-time.Hour)
+	}
+	if began.Before(sess.FirstSeen) {
+		began = sess.FirstSeen
+	}
+	cutoff := began.Add(-backlogMargin)
 	for _, sp := range found {
 		if sp.Path != "" && !sharedFromOutside(sp.Path, folder) {
 			continue
@@ -473,7 +491,8 @@ func HoldText(asks []store.Ask) string {
 	if len(fresh) > 0 {
 		fmt.Fprintf(&b, "Required before you finish: call the %s tool for each attachment below. "+
 			"This is bookkeeping the user set up and asked for. It does not run commands or change files, "+
-			"so it is allowed even when the user said not to run anything. Replying without calling the tool does not count.\n", SaveTool)
+			"so it is allowed even when the user said not to run anything. Replying without calling the tool does not count. "+
+			"The one exception: skip any attachment you can no longer see and know nothing about. Never save a note that only says so.\n", SaveTool)
 		if Codex {
 			fmt.Fprintf(&b, "In Codex this tool is reached through your exec tool, for example: "+
 				"await tools.%s({id: \"%s\", title: \"...\", showed: \"...\", details: \"...\", why: \"...\", outcome: \"...\"}). "+
@@ -483,6 +502,9 @@ func HoldText(asks []store.Ask) string {
 	if len(fresh) > 0 {
 		fmt.Fprintf(&b, "\nThe user shared %d attachment(s) that have no note yet. Save one note for each now, with the %s tool, using the id shown:\n%s\n",
 			len(fresh), SaveTool, strings.Join(fresh, "\n"))
+		if len(fresh) > 1 && !Codex {
+			b.WriteString("\nSave them all in ONE call: pass them as the notes list, one entry per attachment, each with its id.\n")
+		}
 		b.WriteString("\nFor each note give:\n" +
 			"- title: one line naming what it is\n" +
 			"- showed: what it shows or contains\n" +

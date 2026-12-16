@@ -98,7 +98,8 @@ func TestReferencedPDFIsFingerprintedByContents(t *testing.T) {
 	body := []byte("%PDF-1.7 pretend")
 	os.WriteFile(pdf, body, 0o600)
 	record := filepath.Join(dir, "s.jsonl")
-	testkit.Append(t, record, testkit.PDFReferenceLine("2026-11-28T10:00:00Z", pdf, int64(len(body))))
+	testkit.Append(t, record, testkit.UserLine("2026-11-28T10:00:00Z", `read @"Report Q3.pdf" and @gone.pdf`)+
+		testkit.PDFReferenceLine("2026-11-28T10:00:00Z", pdf, int64(len(body))))
 	found, _, _ := ScanClaudeCode(record, 0)
 	if len(found) != 1 || found[0].Kind != "document" || found[0].Name != "Report Q3.pdf" || found[0].Fingerprint != sum(body) {
 		t.Errorf("found %+v", found)
@@ -152,5 +153,16 @@ func TestCodexPicturesAreFoundAndToolPicturesSkipped(t *testing.T) {
 	}
 	if found[0].Fingerprint != sum(pic) || found[0].Kind != "picture" || found[0].Width != 40 {
 		t.Errorf("wrong picture: %+v", found[0])
+	}
+}
+
+func TestAMessageAndItsFileReadInTwoGoes(t *testing.T) {
+	record := filepath.Join(t.TempDir(), "s.jsonl")
+	testkit.Append(t, record, testkit.UserLine("2026-11-28T10:00:00Z", "see @~/Downloads/a.log"))
+	_, offset, _ := ScanClaudeCode(record, 0)
+	testkit.Append(t, record, testkit.FileLine("2026-11-28T10:00:00Z", "/x/Downloads/a.log", "text")+
+		testkit.FileLine("2026-11-28T10:00:00Z", "/x/Downloads/b.log", "text"))
+	if found, _, _ := ScanClaudeCode(record, offset); len(found) != 1 || found[0].Name != "a.log" {
+		t.Errorf("want only the named file, found %+v", found)
 	}
 }

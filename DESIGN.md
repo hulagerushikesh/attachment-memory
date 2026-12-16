@@ -133,9 +133,11 @@ note records what was taken from it and says plainly that it was not watched.
 - **Same file again:** same fingerprint, so the existing note is updated.
 - **One hold per reply**, and at most two tries per attachment. After that it
   is counted as missed. No nagging.
-- **Kept current:** a note untouched for 8 replies while work continues gets
-  one request to update its outcome. There is no reliable "work finished"
-  moment, because closing a window gives no warning.
+- **Kept current:** off by default since 0.3.3, because requests on replies
+  without an attachment annoyed real use. When switched on, a note untouched
+  for 8 replies while work continues gets one request to update its outcome.
+- **Current message only:** only what came with the user's current message is
+  asked about. Anything older is kept on record and never brought up.
 - **Returning list:** at most 15 lines and 2,000 characters, for the current
   folder and the folders inside it. Everything else is reachable by search.
 - **Lifetime:** a note unused for 90 days is deleted. Pinned notes stay. The

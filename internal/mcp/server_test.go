@@ -205,3 +205,20 @@ func TestRecordingALinkWithoutAnId(t *testing.T) {
 		t.Errorf("link note not listed: %s", listed)
 	}
 }
+
+func TestSeveralNotesInOneCall(t *testing.T) {
+	c := newClient(t)
+	one, two := c.spot("fp1", "/p/a"), c.spot("fp2", "/p/a")
+	text, failed := c.call("note_save", map[string]any{"notes": []map[string]any{
+		{"id": one.Label(), "title": "First", "outcome": "a"}, {"id": two.Label(), "title": "Second", "outcome": "b"},
+	}})
+	if failed || !strings.Contains(text, one.Label()+" saved") || !strings.Contains(text, two.Label()+" saved") {
+		t.Fatalf("both notes should be saved: %q", text)
+	}
+	text, failed = c.call("note_save", map[string]any{"notes": []map[string]any{
+		{"id": one.Label(), "outcome": "changed"}, {"id": "A-9999", "title": "None"},
+	}})
+	if got, _ := c.server.Store.Get(one.ID); !failed || got.Outcome != "changed" || !strings.Contains(text, "A-9999 was not saved") {
+		t.Errorf("the good entry should be kept and the bad one named: %q", text)
+	}
+}

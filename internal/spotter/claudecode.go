@@ -84,6 +84,13 @@ func ScanClaudeCode(path string, offset int64) ([]store.Spotted, int64, error) {
 	}
 
 	var found []store.Spotted
+	typed := "" // the user's latest message, to tell files they named from the rest
+	if offset > 0 {
+		typed = typedBefore(file, offset)
+		if _, err := file.Seek(offset, io.SeekStart); err != nil {
+			return nil, offset, err
+		}
+	}
 	reader := bufio.NewReaderSize(file, 1<<20)
 	for {
 		raw, err := reader.ReadBytes('\n')
@@ -91,14 +98,82 @@ func ScanClaudeCode(path string, offset int64) ([]store.Spotted, int64, error) {
 			break // end of file, or a line still being written
 		}
 		offset += int64(len(raw))
+		if text, ok := typedText(raw); ok {
+			typed = text
+		}
 		if interesting(raw) {
-			found = append(found, parseClaudeCodeLine(raw)...)
+			attached := bytes.Contains(raw, []byte(`"type":"attachment"`))
+			for _, sp := range parseClaudeCodeLine(raw) {
+				if attached && !namedIn(typed, sp.Name) {
+					continue
+				}
+				found = append(found, sp)
+			}
 		}
 		if err != nil {
 			break
 		}
 	}
 	return found, offset, nil
+}
+
+// namedIn says whether the user named a file with "@" in their message.
+// Claude Code also attaches files by itself, for example the ones it was
+// working on when a long session is shortened. Those were not shared.
+func namedIn(typed, name string) bool {
+	return strings.Contains(typed, "@") && strings.Contains(typed, name)
+}
+
+// typedText returns what the user typed, if the line is a message of theirs.
+// The summary of a shortened session counts as an empty message, so that
+// nothing attached after it is taken for something named before it.
+func typedText(raw []byte) (string, bool) {
+	if !bytes.Contains(raw, []byte(`"type":"user"`)) {
+		return "", false
+	}
+	var line ccLine
+	if json.Unmarshal(raw, &line) != nil || line.Type != "user" || line.IsSidechain {
+		return "", false
+	}
+	if line.IsCompactSummary {
+		return "", true
+	}
+	var text string
+	if json.Unmarshal(line.Message.Content, &text) == nil {
+		return text, true
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(line.Message.Content, &blocks) != nil {
+		return "", false
+	}
+	var parts []string
+	for _, b := range blocks {
+		if b.Type == "text" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "\n"), len(parts) > 0
+}
+
+// typedBefore finds the user's latest message just before offset, for when a
+// message and the files named in it are read in two goes.
+func typedBefore(file io.ReaderAt, offset int64) string {
+	const window = 1 << 20
+	start := max(0, offset-window)
+	chunk := make([]byte, offset-start)
+	if _, err := file.ReadAt(chunk, start); err != nil {
+		return ""
+	}
+	lines := bytes.Split(chunk, []byte("\n"))
+	for i := len(lines) - 1; i >= 0; i-- {
+		if text, ok := typedText(lines[i]); ok {
+			return text
+		}
+	}
+	return ""
 }
 
 func interesting(raw []byte) bool {

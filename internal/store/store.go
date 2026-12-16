@@ -111,6 +111,7 @@ type Session struct {
 	Replies     int
 	IndexFolder string
 	FirstSeen   time.Time
+	TurnStarted time.Time // when the user's latest message began; zero if unknown
 }
 
 // Fields are the parts of a note the assistant writes. Empty fields leave
@@ -197,6 +198,7 @@ CREATE TABLE IF NOT EXISTS session (
   scan_offset INTEGER NOT NULL DEFAULT 0,
   replies INTEGER NOT NULL DEFAULT 0,
   index_folder TEXT NOT NULL DEFAULT '',
+  turn_started TEXT NOT NULL DEFAULT '',
   first_seen TEXT NOT NULL,
   last_seen TEXT NOT NULL
 );
@@ -244,6 +246,8 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("preparing the store: %w", err)
 	}
+	// Stores made before 0.3.3 lack this column; on others it changes nothing.
+	_, _ = db.Exec(`ALTER TABLE session ADD COLUMN turn_started TEXT NOT NULL DEFAULT ''`)
 	_ = os.Chmod(path, 0o600)
 	return &Store{db: db, Now: time.Now}, nil
 }
@@ -299,11 +303,33 @@ func (s *Store) GetSession(id, tool string) (Session, bool, error) {
 		_, _ = s.db.Exec(`UPDATE session SET last_seen=? WHERE session_id=?`, now, id)
 	}
 	var sess Session
-	var first string
-	err = s.db.QueryRow(`SELECT session_id, tool, scan_offset, replies, index_folder, first_seen FROM session WHERE session_id=?`, id).
-		Scan(&sess.ID, &sess.Tool, &sess.ScanOffset, &sess.Replies, &sess.IndexFolder, &first)
+	var first, turn string
+	err = s.db.QueryRow(`SELECT session_id, tool, scan_offset, replies, index_folder, first_seen, turn_started FROM session WHERE session_id=?`, id).
+		Scan(&sess.ID, &sess.Tool, &sess.ScanOffset, &sess.Replies, &sess.IndexFolder, &first, &turn)
 	sess.FirstSeen = parseTime(first)
+	if turn != "" {
+		sess.TurnStarted = parseTime(turn)
+	}
 	return sess, created > 0, err
+}
+
+// StartTurn remembers when the user's latest message began.
+func (s *Store) StartTurn(id string) error {
+	_, err := s.db.Exec(`UPDATE session SET turn_started=? WHERE session_id=?`, s.stamp(), id)
+	return err
+}
+
+// DropPending stops asking about attachments that still have no note from
+// before a session was closed or left. They are kept for the record only.
+func (s *Store) DropPending(id string) error {
+	_, err := s.db.Exec(`UPDATE attachment SET backlog=1 WHERE note_created IS NULL AND id IN
+		(SELECT attachment_id FROM session_item WHERE session_id=?)`, id)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`DELETE FROM session_item WHERE session_id=? AND attachment_id IN
+		(SELECT id FROM attachment WHERE note_created IS NULL)`, id)
+	return err
 }
 
 // SetScanOffset remembers how far the session record has been read.

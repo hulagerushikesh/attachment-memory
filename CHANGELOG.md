@@ -1,5 +1,18 @@
 # Changes
 
+## 0.3.3
+
+- **A plain question no longer leads to notes.** The assistant is asked only
+  about what came with your current message. Coming back to an old session
+  no longer brings up everything that was shared in it before.
+- **Files you didn't share are left alone.** Claude Code attaches files it was
+  working on by itself when a long session is shortened. These were noted as
+  if you had shared them. Now a file counts only when you name it with `@`.
+- **One step instead of many.** Several attachments are saved in one call.
+- **No more reminders to update old notes** during long sessions. Set
+  `refresh` to `true` in the settings file to have them back.
+- Nothing is saved for an attachment the assistant can no longer see.
+
 ## 0.3.2
 
 - **Codex drafts get a proper note later.** When a picture that so far has

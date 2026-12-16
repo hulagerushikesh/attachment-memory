@@ -9,7 +9,7 @@ import (
 )
 
 // Version is the product version.
-const Version = "0.3.2"
+const Version = "0.3.3"
 
 // Config is everything a user can change.
 type Config struct {
@@ -28,7 +28,7 @@ func Default() Config {
 	return Config{
 		ExpireDays:   90,
 		MaxMB:        20,
-		Refresh:      true,
+		Refresh:      false,
 		RefreshEvery: 8,
 		IndexLines:   15,
 		Links:        true,

@@ -67,7 +67,8 @@ var tools = []tool{
 	{
 		Name: "note_save",
 		Description: "Write or update the note for an attachment the user shared. Pass the id given by Attachment Memory (like A-0042). " +
-			"To update, send the id and only the fields that changed. To record a web address that has no id yet, omit id and pass url.",
+			"To update, send the id and only the fields that changed. To record a web address that has no id yet, omit id and pass url. " +
+			"To save several notes, make one call and pass them all in notes.",
 		InputSchema: schema(nil, map[string]any{
 			"id":      prop("string", "The attachment id, like A-0042."),
 			"title":   prop("string", "One line naming what the attachment is."),
@@ -77,6 +78,18 @@ var tools = []tool{
 			"outcome": prop("string", "What was decided or done because of it so far."),
 			"url":     prop("string", "Only when there is no id: the web or video address to record."),
 			"folder":  prop("string", "Only with url: the project folder to file it under. Defaults to the current project."),
+			"notes": map[string]any{
+				"type":        "array",
+				"description": "Several notes in one call. Each entry has its own id, title, showed, details, why and outcome.",
+				"items": schema([]string{"id"}, map[string]any{
+					"id":      prop("string", "The attachment id, like A-0042."),
+					"title":   prop("string", "One line naming what the attachment is."),
+					"showed":  prop("string", "What it shows or contains."),
+					"details": prop("string", "Exact numbers, error text, names, dates, versions and addresses, copied word for word."),
+					"why":     prop("string", "Why the user shared it."),
+					"outcome": prop("string", "What was decided or done because of it so far."),
+				}),
+			},
 		}),
 	},
 	{
@@ -226,6 +239,7 @@ type args struct {
 	AllProjects bool   `json:"all_projects"`
 	Limit       int    `json:"limit"`
 	Pinned      *bool  `json:"pinned"`
+	Notes       []args `json:"notes"`
 }
 
 func (s *Server) toolName() string {
@@ -264,7 +278,24 @@ func (s *Server) call(name string, raw json.RawMessage) (string, error) {
 	}
 	switch name {
 	case "note_save":
-		return s.save(a)
+		if len(a.Notes) == 0 {
+			return s.save(a)
+		}
+		var lines []string
+		failed := 0
+		for _, n := range a.Notes {
+			msg, err := s.save(n)
+			if err != nil {
+				failed++
+				msg = strings.TrimSpace(n.ID + " was not saved: " + err.Error())
+			}
+			lines = append(lines, msg)
+		}
+		text := strings.Join(lines, "\n")
+		if failed > 0 {
+			return "", errors.New(text) // the saved ones are saved; the text says which were not
+		}
+		return text, nil
 	case "note_get":
 		id, err := store.ParseLabel(a.ID)
 		if err != nil {
