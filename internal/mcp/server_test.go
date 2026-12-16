@@ -222,3 +222,48 @@ func TestSeveralNotesInOneCall(t *testing.T) {
 		t.Errorf("the good entry should be kept and the bad one named: %q", text)
 	}
 }
+
+// Codex starts the server in the plugin's own folder, so the project has to
+// come from the chat a call belongs to, and is never guessed.
+func TestProjectComesFromTheChat(t *testing.T) {
+	c := newClient(t)
+	mine, other := c.spot("fp1", "/p/a"), c.spot("fp2", "/p/b")
+	c.call("note_save", map[string]any{"id": mine.Label(), "title": "Mine"})
+	c.call("note_save", map[string]any{"id": other.Label(), "title": "Other"})
+	st := c.server.Store
+	if _, _, err := st.GetSession("chat-a", "codex"); err != nil {
+		t.Fatal(err)
+	}
+	st.SetIndexFolder("chat-a", "/p/a")
+	c.server.Folder = ""
+
+	ask := func(thread, tool, arguments string) string {
+		resp := c.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"_meta":{"threadId":%q},"name":%q,"arguments":%s}}`, thread, tool, arguments))
+		data, _ := json.Marshal(resp[0])
+		return string(data)
+	}
+	for _, tool := range []string{"note_list", "note_search"} {
+		arguments := `{}`
+		if tool == "note_search" {
+			arguments = `{"query":"Mine"}`
+		}
+		if got := ask("chat-a", tool, arguments); !strings.Contains(got, "Mine") || strings.Contains(got, "Other") {
+			t.Errorf("%s in a known chat: %s", tool, got)
+		}
+		if got := ask("chat-x", tool, arguments); !strings.Contains(got, "isError") || strings.Contains(got, "Mine") {
+			t.Errorf("%s in an unknown chat should ask for the project: %s", tool, got)
+		}
+	}
+	if got := ask("chat-x", "note_list", `{"all_projects":true}`); !strings.Contains(got, "Mine") || !strings.Contains(got, "Other") {
+		t.Errorf("all projects: %s", got)
+	}
+	if got := ask("chat-x", "note_save", `{"url":"https://example.com/a","title":"A page"}`); !strings.Contains(got, "isError") {
+		t.Errorf("a link with no known project was filed: %s", got)
+	}
+	if got := ask("chat-a", "note_save", `{"notes":[{"url":"https://example.com/b","title":"B page"}]}`); strings.Contains(got, "isError") {
+		t.Errorf("a link in a known chat: %s", got)
+	}
+	if items, _ := st.List("/p/a", true, 0); len(items) != 2 {
+		t.Errorf("%d notes in the chat's project, want 2", len(items))
+	}
+}

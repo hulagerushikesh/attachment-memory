@@ -414,3 +414,28 @@ func TestFolderMatchingTakesInsideFoldersOnly(t *testing.T) {
 		t.Errorf("/p/a_b counted %d, want 1", n)
 	}
 }
+
+// On a new computer the first session start and the note tools open the
+// store at the same moment. Neither may fail.
+func TestNewStoreOpenedByManyAtOnce(t *testing.T) {
+	for round := 0; round < 20; round++ {
+		path := filepath.Join(t.TempDir(), "notes.db")
+		start, results := make(chan struct{}), make(chan error, 6)
+		for i := 0; i < cap(results); i++ {
+			go func() {
+				<-start
+				st, err := Open(path)
+				if err == nil {
+					err = st.Close()
+				}
+				results <- err
+			}()
+		}
+		close(start)
+		for i := 0; i < cap(results); i++ {
+			if err := <-results; err != nil {
+				t.Fatalf("round %d: %v", round, err)
+			}
+		}
+	}
+}

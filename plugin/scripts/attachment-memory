@@ -8,7 +8,7 @@
 # uses the network again.
 set -u
 
-VERSION="0.3.3"
+VERSION="0.3.4"
 REPO="hulagerushikesh/attachment-memory"
 
 fail() {

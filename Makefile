@@ -3,7 +3,7 @@ BIN     := $(BIN_DIR)/attachment-memory
 VERSION := $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' internal/config/config.go)
 TARGETS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64
 
-.PHONY: build test proof proof-documents proof-plugin proof-codex dist install uninstall check-install validate
+.PHONY: build test proof proof-documents proof-plugin proof-codex proof-codex-start dist install uninstall check-install validate
 
 build:
 	go build -o bin/attachment-memory ./cmd/attachment-memory
@@ -26,6 +26,10 @@ proof-documents:
 # Real Codex sessions through the plugin. Uses a little Codex allowance.
 proof-codex:
 	AM_PROOF_CODEX=1 go test -tags e2e ./e2e/ -run TestCodex -v -timeout 30m
+
+# Codex starts the note tools and knows the project. Spends no allowance.
+proof-codex-start:
+	go test -tags e2e ./e2e/ -run 'TestCodexStart$$' -v -timeout 5m
 
 # The proof through the plugin route, exactly as a new user installs it.
 proof-plugin:

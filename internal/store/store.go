@@ -242,7 +242,16 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	// Two programs often open a brand-new store at the same moment: the step
+	// that runs when a session starts, and the note tools. The very first
+	// opening switches the file's mode, and SQLite refuses the second program
+	// there at once instead of making it wait, so the waiting is done here.
+	_, err = db.Exec(schema)
+	for tries := 0; tries < 100 && err != nil && strings.Contains(err.Error(), "SQLITE_BUSY"); tries++ {
+		time.Sleep(30 * time.Millisecond)
+		_, err = db.Exec(schema)
+	}
+	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("preparing the store: %w", err)
 	}
@@ -352,6 +361,13 @@ func (s *Store) AddReply(id string) (int, error) {
 func (s *Store) SetIndexFolder(id, folder string) error {
 	_, err := s.db.Exec(`UPDATE session SET index_folder=? WHERE session_id=?`, folder, id)
 	return err
+}
+
+// SessionFolder is the project a session works in, or "" if it is not known.
+func (s *Store) SessionFolder(id string) string {
+	var folder string
+	_ = s.db.QueryRow(`SELECT index_folder FROM session WHERE session_id=?`, id).Scan(&folder)
+	return folder
 }
 
 // ---------------------------------------------------------------- spotting

@@ -137,7 +137,7 @@ var tools = []tool{
 // Server answers tool calls against one store.
 type Server struct {
 	Store  *store.Store
-	Folder string // the project the server was started in
+	Folder string // the project the server was started in; "" when the AI tool starts it elsewhere
 	Tool   string // which AI tool is on the other end, for the record
 }
 
@@ -206,11 +206,14 @@ func (s *Server) handle(line []byte) *response {
 		var params struct {
 			Name      string          `json:"name"`
 			Arguments json.RawMessage `json:"arguments"`
+			Meta      struct {
+				Thread string `json:"threadId"`
+			} `json:"_meta"`
 		}
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			return &response{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{-32602, "could not read the tool call"}}
 		}
-		text, err := s.call(params.Name, params.Arguments)
+		text, err := s.call(params.Name, params.Arguments, params.Meta.Thread)
 		if err != nil {
 			return reply(map[string]any{
 				"content": []map[string]any{{"type": "text", "text": err.Error()}},
@@ -240,6 +243,8 @@ type args struct {
 	Limit       int    `json:"limit"`
 	Pinned      *bool  `json:"pinned"`
 	Notes       []args `json:"notes"`
+
+	project string // the folder used when the call names none
 }
 
 func (s *Server) toolName() string {
@@ -256,7 +261,7 @@ func (s *Server) scope(a args) string {
 	case a.Folder != "":
 		return config.ProjectFolder(expand(a.Folder))
 	default:
-		return s.Folder
+		return a.project
 	}
 }
 
@@ -269,12 +274,31 @@ func expand(folder string) string {
 	return folder
 }
 
-func (s *Server) call(name string, raw json.RawMessage) (string, error) {
+// errNoProject is the answer when a call is about the current project and the
+// AI tool has not said which one that is. Guessing could show one project's
+// notes in another.
+var errNoProject = errors.New("the current project is not known here: pass folder with the project's full path, or set all_projects to true to look in every project")
+
+// project is the folder a call is about when it names none. Codex starts the
+// server in the plugin's own folder, so there the project comes from the
+// session the call belongs to.
+func (s *Server) project(session string) string {
+	if s.Folder != "" || session == "" {
+		return s.Folder
+	}
+	return s.Store.SessionFolder(session)
+}
+
+func (s *Server) call(name string, raw json.RawMessage, session string) (string, error) {
 	var a args
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return "", fmt.Errorf("could not read the arguments: %v", err)
 		}
+	}
+	a.project = s.project(session)
+	if (name == "note_search" || name == "note_list") && !a.AllProjects && s.scope(a) == "" {
+		return "", errNoProject
 	}
 	switch name {
 	case "note_save":
@@ -284,6 +308,7 @@ func (s *Server) call(name string, raw json.RawMessage) (string, error) {
 		var lines []string
 		failed := 0
 		for _, n := range a.Notes {
+			n.project = a.project
 			msg, err := s.save(n)
 			if err != nil {
 				failed++
@@ -364,9 +389,12 @@ func (s *Server) save(a args) (string, error) {
 		if len(links) == 0 {
 			return "", fmt.Errorf("%q is not a web address that can be recorded", a.URL)
 		}
-		folder := s.Folder
+		folder := a.project
 		if a.Folder != "" {
 			folder = config.ProjectFolder(expand(a.Folder))
+		}
+		if folder == "" {
+			return "", errors.New("the current project is not known here: pass folder with the project's full path")
 		}
 		item, _, err := s.Store.RecordSighting(links[0], folder, "", s.toolName(), false)
 		if err != nil {

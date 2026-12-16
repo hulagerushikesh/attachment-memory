@@ -64,8 +64,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 1
 		}
 		defer st.Close()
-		cwd, _ := os.Getwd()
-		server := &mcp.Server{Store: st, Folder: config.ProjectFolder(cwd), Tool: os.Getenv("AM_TOOL")}
+		server := &mcp.Server{Store: st, Folder: startedIn(), Tool: os.Getenv("AM_TOOL")}
 		if err := server.Serve(stdin, stdout); err != nil {
 			return 1
 		}
@@ -202,6 +201,16 @@ func parse(args []string, withValue ...string) flags {
 		f.bools[name] = true
 	}
 	return f
+}
+
+// startedIn is the project the note server was started in, or "" when that is
+// the plugin's own folder, which is where Codex starts it.
+func startedIn() string {
+	cwd, _ := os.Getwd()
+	if _, err := os.Stat(filepath.Join(cwd, ".codex-plugin", "mcp.json")); err == nil {
+		return ""
+	}
+	return config.ProjectFolder(cwd)
 }
 
 func here() string {

@@ -1,5 +1,20 @@
 # Changes
 
+## 0.3.4
+
+- **The plugin starts its note tools directly.** It used a line of shell
+  script, which security scanners flag. Claude Code and Codex now each have
+  a plain entry naming the plugin's own program, with no script in it.
+- In Codex, the note tools learn the current project from the chat they are
+  used in. If it isn't known, they ask for it and never guess.
+- **A first-run fault is fixed.** On a new computer, two parts of the plugin
+  could create the notes file at the same moment and one of them gave up, so
+  the first session could start without its note tools or miss a step.
+- The plugin folder has its own README, licence and security policy.
+
+After updating in Codex, check `/hooks`: Codex asks you to approve a plugin's
+steps again when its files change.
+
 ## 0.3.3
 
 - **A plain question no longer leads to notes.** The assistant is asked only

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"reflect"
 	"regexp"
 	"runtime"
 	"testing"
@@ -48,17 +49,48 @@ func TestReleaseFilesAgree(t *testing.T) {
 		t.Error("the launcher is not marked as runnable")
 	}
 
-	var servers struct {
-		MCPServers map[string]any `json:"mcpServers"`
-	}
-	data, _ = os.ReadFile("../../plugin/.mcp.json")
-	if err := json.Unmarshal(data, &servers); err != nil {
+	// Codex reads its own copy of the plugin's details, which must not drift.
+	var claude, codex map[string]any
+	data, _ = os.ReadFile("../../plugin/.claude-plugin/plugin.json")
+	_ = json.Unmarshal(data, &claude)
+	data, _ = os.ReadFile("../../plugin/.codex-plugin/plugin.json")
+	if err := json.Unmarshal(data, &codex); err != nil {
 		t.Fatal(err)
 	}
-	for name := range servers.MCPServers {
-		want := "mcp__plugin_" + manifest.Name + "_" + name + "__note_save"
-		if want != hook.PluginSaveTool {
-			t.Errorf("the assistant would be told to call %s, but the plugin provides %s", hook.PluginSaveTool, want)
+	if codex["mcpServers"] != "./.codex-plugin/mcp.json" {
+		t.Errorf("Codex is sent to %v for the note tools", codex["mcpServers"])
+	}
+	delete(codex, "mcpServers")
+	if !reflect.DeepEqual(claude, codex) {
+		t.Error("the Claude Code and Codex plugin details differ")
+	}
+
+	for file, command := range map[string]string{
+		"../../plugin/.mcp.json":              "${CLAUDE_PLUGIN_ROOT}/scripts/attachment-memory",
+		"../../plugin/.codex-plugin/mcp.json": "./scripts/attachment-memory",
+	} {
+		var servers struct {
+			MCPServers map[string]struct {
+				Command string   `json:"command"`
+				Args    []string `json:"args"`
+			} `json:"mcpServers"`
+		}
+		data, _ = os.ReadFile(file)
+		if err := json.Unmarshal(data, &servers); err != nil {
+			t.Fatal(err)
+		}
+		if len(servers.MCPServers) != 1 {
+			t.Errorf("%s names %d servers, want 1", file, len(servers.MCPServers))
+		}
+		for name, server := range servers.MCPServers {
+			want := "mcp__plugin_" + manifest.Name + "_" + name + "__note_save"
+			if want != hook.PluginSaveTool {
+				t.Errorf("the assistant would be told to call %s, but the plugin provides %s", hook.PluginSaveTool, want)
+			}
+			// The plugin's own program, named directly: no shell script.
+			if server.Command != command || !reflect.DeepEqual(server.Args, []string{"mcp"}) {
+				t.Errorf("%s starts %q %q", file, server.Command, server.Args)
+			}
 		}
 	}
 
