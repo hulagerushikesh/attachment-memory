@@ -1,5 +1,17 @@
 # Changes
 
+## 0.3.5
+
+- **The developer is named** in the plugin's details, in Claude Code and Codex.
+- **The Codex app shows the plugin's icon and description.** These details
+  are also required by Codex plugin catalogues.
+- The README opens with a short demo recorded from real Claude Code sessions
+  and compares Attachment Memory with similar tools.
+- Note-taking itself is unchanged.
+
+After updating in Codex, check `/hooks`: Codex asks you to approve a plugin's
+steps again when its files change.
+
 ## 0.3.4
 
 - **The plugin starts its note tools directly.** It used a line of shell
