@@ -2,6 +2,10 @@
 
 **Your AI coding assistant forgets what you paste. This fixes that.**
 
+![A screenshot is pasted in one Claude Code session, and a brand-new session still answers with the exact error and the decision](docs/demo/demo.gif)
+
+<sub>Recorded from real Claude Code sessions; the answers are shown as written. The screenshot is made up.</sub>
+
 You paste a screenshot of an error into Claude Code, work through it, and
 decide what to do. Then the session is shortened, closed or replaced, and the
 picture is gone. Next time the assistant has no idea what the error said or
@@ -40,6 +44,26 @@ A week later, in a brand-new session:
 > against a 40 GB limit. You decided to raise vol-7's quota to 80 GB.
 
 You didn't paste anything again. The note came back by itself.
+
+## How it compares
+
+Other tools solve nearby problems in different ways. This is how they differ
+for things you paste, as each project describes itself (checked December 2026).
+
+| | Attachment Memory | [Context Attachment Manager](https://github.com/chipfighter/context-attachment-manager) | [claude-mem](https://github.com/thedotmack/claude-mem) | Built-in memory in Claude Code and Codex |
+|---|---|---|---|---|
+| What it keeps | A short note per screenshot, file or link | The original images, fetched back by ID | Compressed summaries of whole sessions | Your corrections and preferences |
+| Works after the original is deleted | Yes | No, it needs the original | Only what the summary kept | Only if it was written down |
+| Exact detail from a picture | Only if the note copied it | Yes, the model sees the picture again | Not aimed at pictures | Not aimed at pictures |
+| Sits between you and the AI service | No | Yes, a local proxy that can read requests | No | No |
+| Usage tracking | None | Not stated | Anonymous, on by default | Not applicable |
+| Added to each new session | At most 15 lines | Short image placeholders | Relevant context | Up to 200 lines (Claude Code) |
+| Tools | Claude Code, Codex | Claude Code, Codex and more | Claude Code, Codex and more | Each in its own tool |
+
+Pick Context Attachment Manager if you need the model to look at the exact
+pixels again. Pick Attachment Memory if you want a small, private record that
+outlives the file and is shared between Claude Code and Codex. They can be
+used together.
 
 ## Install
 
@@ -218,6 +242,9 @@ make dist       # one program file per system, plus checksums
 ```
 
 ## Limits, stated plainly
+
+- A note keeps only what was written into it. The original file is not kept,
+  so a detail the note left out can't be recalled later.
 
 - A password with no label and an ordinary shape cannot be recognised by a
   check. The instruction to the assistant is the first guard, the check is

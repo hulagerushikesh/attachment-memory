@@ -61,6 +61,13 @@ func TestReleaseFilesAgree(t *testing.T) {
 		t.Errorf("Codex is sent to %v for the note tools", codex["mcpServers"])
 	}
 	delete(codex, "mcpServers")
+	// The Codex app's own presentation block (icon, category) exists only there.
+	if ui, ok := codex["interface"].(map[string]any); !ok || ui["composerIcon"] != "./assets/icon.png" {
+		t.Errorf("Codex has no icon in its plugin details: %v", codex["interface"])
+	} else if info, err := os.Stat("../../plugin/assets/icon.png"); err != nil || info.Size() > 50<<10 {
+		t.Error("the Codex icon is missing or larger than 50 KB")
+	}
+	delete(codex, "interface")
 	if !reflect.DeepEqual(claude, codex) {
 		t.Error("the Claude Code and Codex plugin details differ")
 	}

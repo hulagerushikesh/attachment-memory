@@ -11,5 +11,17 @@
   "repository": "https://github.com/hulagerushikesh/attachment-memory",
   "license": "Apache-2.0",
   "keywords": ["screenshots", "attachments", "memory", "compaction", "notes", "privacy"],
-  "mcpServers": "./.codex-plugin/mcp.json"
+  "mcpServers": "./.codex-plugin/mcp.json",
+  "interface": {
+    "displayName": "Attachment Memory",
+    "shortDescription": "Remember the screenshots, files and links you share",
+    "longDescription": "Keeps a short written note for every screenshot, document and link you share: what it showed, the exact details, why you shared it and what was decided. New chats get these notes back automatically, and notes are shared between Codex and Claude Code. Notes are stored in one file on your computer; the original files are not kept. On first use the plugin downloads its program from this project's GitHub releases and checks it against the published checksum. After installing, approve its steps once with /hooks.",
+    "developerName": "Rushikesh Hulage",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"],
+    "websiteURL": "https://github.com/hulagerushikesh/attachment-memory",
+    "brandColor": "#3D85F5",
+    "logo": "./assets/icon.png",
+    "composerIcon": "./assets/icon.png"
+  }
 }
