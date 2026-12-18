@@ -208,6 +208,11 @@ text depends on Claude Code. If it couldn't, the note says so plainly.
 
 ## The proof
 
+**Benchmark:** across 10 made-up screenshots, brand-new Claude Code sessions
+recalled **20 of 20** details that appeared only inside the pictures, against
+0 of 20 without the plugin. With 10 notes stored, a message cost about 1,250
+more input tokens. Method and limits: [BENCHMARK.md](BENCHMARK.md).
+
 `make proof` drives the real Claude Code program with pictures the test draws
 itself. No person is involved. It checks that:
 

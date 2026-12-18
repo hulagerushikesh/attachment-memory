@@ -1,0 +1,124 @@
+{
+  "facts_asked": 20,
+  "facts_right_with_plugin": 20,
+  "facts_right_without_plugin": 0,
+  "input_tokens_plain_message": {
+    "with_plugin": 18835,
+    "without_plugin": 17585
+  },
+  "model": "haiku (Claude Code -p)",
+  "notes_written": 10,
+  "results": [
+    {
+      "question": "What was the error code on the payment gateway screenshot, and how long was the retry window?",
+      "want": [
+        "PG-3318",
+        "45"
+      ],
+      "with_plugin": "The error code was PG-3318 (issuer timeout), and the retry window was 45 minutes.",
+      "without_plugin": "I can't tell you: there's no payment gateway screenshot or any text about an error code or retry window anywhere in this conversation, so please paste the error text or the relevant details and I'll pull out both values.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "question": "In the build failure screenshot, which test failed and on which runner?",
+      "want": [
+        "TestLedgerRounding",
+        "ci-mac-04"
+      ],
+      "with_plugin": "The failing test was `TestLedgerRounding`, which failed on runner `ci-mac-04` during the integration-tests step of nightly build pipeline #8812.",
+      "without_plugin": "I can't tell from here: no screenshot has come through in this conversation, so I can't see which test failed or on which runner. Could you paste the failing test name and runner label as text?",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "question": "What was the invoice number on the vendor invoice screenshot, and the amount due?",
+      "want": [
+        "INV-20419",
+        "7,940.50"
+      ],
+      "with_plugin": "The vendor invoice from Larkspur Cloud is number INV-20419, with an amount due of EUR 7,940.50 (due 2027-01-15), according to my saved note of the screenshot.",
+      "without_plugin": "I can't answer that: no screenshot or image of the vendor invoice is in this conversation or in the project directory, so I can't read an invoice number or amount due from it.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "question": "Which cluster was in the replica lag screenshot, and how many seconds of lag did it show?",
+      "want": [
+        "orders-db-3",
+        "214"
+      ],
+      "with_plugin": "The replica lag screenshot (note A-0004) showed cluster orders-db-3 with 214 seconds of lag, above the 60-second threshold.",
+      "without_plugin": "I can't answer that: no replica lag screenshot appears anywhere in this conversation, and a search of the project directory for image files or \"replica\" references found nothing. If you paste the cluster name and lag value as text, or point me to the file, I can give you the one-sentence answer.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "question": "In the feature flag screenshot, what was the rollout percentage and who was the owner?",
+      "want": [
+        "35",
+        "Priya Raman"
+      ],
+      "with_plugin": "The feature flag screenshot for checkout-v2 showed a 35 percent rollout and owner Priya Raman, according to my saved attachment note (A-0005), since I can't see the image itself.",
+      "without_plugin": "I can't answer that: no feature flag screenshot appears in this conversation or anywhere in the project directory, so I can't see the rollout percentage or the owner. If you can paste the screenshot's text or describe those two fields, I'll give you the answer in one sentence.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "question": "From the crash report screenshot, which app version was it and how many devices were affected?",
+      "want": [
+        "4.12.1",
+        "1,283"
+      ],
+      "with_plugin": "The crash report was for mobile app version 4.12.1, and it showed 1,283 devices affected (first seen 2026-12-02), according to the saved note for that screenshot, since I can't see the image itself.",
+      "without_plugin": "I can't answer from the screenshot: it isn't in this conversation or anywhere in the project directory, so I can't tell you the app version or the number of affected devices. If you can paste the version and device count as text, or the file path where the screenshot is saved, I can pull them out.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "question": "What was the change request number in the DNS screenshot, and the new target address?",
+      "want": [
+        "DCR-5521",
+        "203.0.113.48"
+      ],
+      "with_plugin": "The DNS screenshot showed change request DCR-5521 for api.northwind.example, with a new target address of 203.0.113.48 (TTL 300).",
+      "without_plugin": "I can't answer that: no DNS screenshot appears in this conversation, and a search of the project found no DNS references, screenshot images, or git history to check, so I can't give you the change request number or the new target address.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "question": "In the load test screenshot, what was the p99 latency and the peak requests per second?",
+      "want": [
+        "812",
+        "4,600"
+      ],
+      "with_plugin": "The load test summary showed a p99 latency of 812 ms and a peak of 4,600 requests per second, according to the note I saved from that screenshot (A-0008) since I can't view the image itself.",
+      "without_plugin": "I can't tell you the p99 latency or peak requests per second, because I never received the load test screenshot in this conversation, and a search of the project found no image files (PNG, JPG, GIF, WebP, or anything named like a screenshot or load test) that could contain it.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "question": "Which domain was in the certificate warning screenshot, and when did it expire?",
+      "want": [
+        "shop.fernhill.example",
+        "2027-02-03"
+      ],
+      "with_plugin": "The certificate warning was for shop.fernhill.example, and the certificate expires on 2027-02-03 (per the attachment note for that screenshot, A-0009).",
+      "without_plugin": "I can't answer this: the screenshot isn't in this conversation, and I found no image files, certificate references, or saved notes in the project or my memory directory that mention it. If you paste the domain and expiry date from the warning as text, I can answer in one sentence.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "question": "In the support ticket screenshot, what was the ticket number and where was the export stuck?",
+      "want": [
+        "66173",
+        "92"
+      ],
+      "with_plugin": "The support ticket was #66173 (Okafor Logistics, Business annual plan), and the export was stuck at 92 percent.",
+      "without_plugin": "I can't answer that: no support ticket screenshot or its contents appear anywhere in this conversation, so I don't have the ticket number or the point where the export was stuck. If you type the ticket number and where the export stalled, I can work from that.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    }
+  ],
+  "screenshots": 10
+}
