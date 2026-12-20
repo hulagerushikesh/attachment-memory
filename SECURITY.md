@@ -19,15 +19,16 @@ Reports that matter most here:
 
 - a secret that gets into a saved note,
 - a note, or anything else, leaving your computer,
-- a program file that runs without matching its published checksum,
+- a program file that runs without matching its checksum,
 - notes from one project shown in another without a search of all projects.
 
 ## How it protects you
 
 - Notes stay in one file on your computer. [PRIVACY.md](https://github.com/hulagerushikesh/attachment-memory/blob/main/PRIVACY.md)
   lists what is stored and the only two moments the network is used.
-- The program file is checked against the release's published checksum before
-  it is used.
+- The plugin checks the program file against a checksum written into the
+  plugin itself, not one downloaded with it, before it is used. The installer
+  checks it against the release's published checksum.
 - Every note is checked for secret-looking text before it is saved. This
   check can't recognise every password.
 

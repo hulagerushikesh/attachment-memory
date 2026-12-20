@@ -1,5 +1,25 @@
 # Changes
 
+## 0.3.6
+
+Three safety changes, asked for by a plugin directory's reviewer:
+
+- **The plugin trusts only checksums written into it.** It used to download
+  the program and its checksum list from the same place. Now the expected
+  checksum of each program file is part of the plugin itself, and the
+  download address can't be changed by a setting. The release is built
+  reproducibly and refused if its files differ from those checksums.
+- **Only this plugin's own note tools run without asking.** The rule that
+  lets the note tools run without a prompt named them loosely enough to cover
+  another program's tools called "notes". It now names this plugin exactly.
+  In Codex the note tools are renamed to match.
+- **Your instructions come first.** The reminder to save a note no longer
+  says it applies even when you asked for nothing to be run. If you tell the
+  assistant not to use any tools, it won't save the note.
+
+After updating in Codex, check `/hooks`: Codex asks you to approve a plugin's
+steps again when its files change.
+
 ## 0.3.5
 
 - **The developer is named** in the plugin's details, in Claude Code and Codex.

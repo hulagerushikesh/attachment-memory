@@ -47,7 +47,7 @@ func TestInstalled(t *testing.T) {
 		map[string]any{"type": "image", "source": map[string]any{
 			"type": "base64", "media_type": "image/png", "data": base64.StdEncoding.EncodeToString(picture),
 		}},
-		map[string]any{"type": "text", "text": "What does this error say? One short sentence. Do not run anything."},
+		map[string]any{"type": "text", "text": "What does this error say? One short sentence. Do not run any commands."},
 	}
 	message, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
 

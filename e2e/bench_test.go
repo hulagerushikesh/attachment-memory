@@ -95,7 +95,7 @@ func TestBenchmark(t *testing.T) {
 
 	for i, c := range benchCases {
 		l.args = withPlugin
-		l.ask(l.project, "", c.message+" Just acknowledge in one sentence; do not run anything.", testkit.TextPNG(c.lines...))
+		l.ask(l.project, "", c.message+" Just acknowledge in one sentence; do not run any commands.", testkit.TextPNG(c.lines...))
 		t.Logf("pasted %d of %d", i+1, len(benchCases))
 	}
 	notes := l.notes()

@@ -314,7 +314,8 @@ func TestOnlyOurSafeNoteToolsAreApproved(t *testing.T) {
 	}
 	for _, tool := range []string{
 		"mcp__attachment-memory__note_save", "mcp__attachment-memory__note_get", "mcp__attachment-memory__note_search",
-		"mcp__plugin_attachment-memory_attachment-memory__note_save",
+		"mcp__plugin_attachment-memory_notes__note_save", "mcp__plugin_attachment-memory_notes__note_list",
+		"mcp__attachment_memory__note_save", "mcp__attachment_memory__note_pin",
 	} {
 		if !allowed(tool) {
 			t.Errorf("%s should run without asking", tool)
@@ -322,6 +323,10 @@ func TestOnlyOurSafeNoteToolsAreApproved(t *testing.T) {
 	}
 	for _, tool := range []string{
 		"mcp__attachment-memory__note_delete", "Bash", "mcp__other-server__note_save", "mcp__github__delete_repo", "",
+		// Another server named notes, or one that merely mentions our name, is not ours.
+		"mcp__notes__note_save", "mcp__my-attachment-memory__note_save", "mcp__attachment-memory-x__note_save",
+		"mcp__plugin_other_notes__note_save", "mcp__plugin_attachment-memory_other__note_save",
+		"mcp__attachment-memory__note_save__x",
 	} {
 		if allowed(tool) {
 			t.Errorf("%s must not be approved by us", tool)
@@ -418,10 +423,10 @@ func TestCodexGetsItsOwnShapes(t *testing.T) {
 	if got, _ := w.st.Get(items[0].ID); got.Title != "Checkout error 6120" || got.Outcome != "Retry on gw-1" {
 		t.Errorf("the assistant's note did not replace the draft: %+v", got)
 	}
-	if out := w.fire("PermissionRequest", "c1", map[string]any{"tool_name": "mcp__notes__note_save"}); !strings.Contains(out, `"behavior":"allow"`) {
+	if out := w.fire("PermissionRequest", "c1", map[string]any{"tool_name": "mcp__attachment_memory__note_save"}); !strings.Contains(out, `"behavior":"allow"`) {
 		t.Errorf("our save tool was not approved in Codex: %q", out)
 	}
-	if out := w.fire("PermissionRequest", "c1", map[string]any{"tool_name": "mcp__notes__note_delete"}); out != "" {
+	if out := w.fire("PermissionRequest", "c1", map[string]any{"tool_name": "mcp__attachment_memory__note_delete"}); out != "" {
 		t.Errorf("deleting must keep the normal approval: %q", out)
 	}
 	if out := w.fire("PreCompact", "c1", nil); out != "" {

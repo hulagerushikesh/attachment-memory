@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"strings"
 	"testing"
 
 	"attachment-memory/internal/config"
@@ -44,6 +45,15 @@ func TestReleaseFilesAgree(t *testing.T) {
 		if m == nil || string(m[1]) != config.Version {
 			t.Errorf("%s downloads version %q, program is %s", file, m, config.Version)
 		}
+	}
+	// The launcher trusts only checksums written into it, one per release
+	// file, and has no setting that sends the download anywhere else.
+	launcher, _ := os.ReadFile("../../plugin/scripts/attachment-memory")
+	if pins := regexp.MustCompile(`(?m)^[a-z]+/(amd64|arm64)\) want="[0-9a-f]{64}" ;;$`).FindAll(launcher, -1); len(pins) != 6 {
+		t.Errorf("the launcher pins %d release files, want 6 (run make pin)", len(pins))
+	}
+	if strings.Contains(string(launcher), "AM_DOWNLOAD_BASE") || strings.Contains(string(launcher), "checksums.txt") {
+		t.Error("the launcher can still be sent elsewhere, or trusts a downloaded checksum list")
 	}
 	if info, err := os.Stat("../../plugin/scripts/attachment-memory"); runtime.GOOS != "windows" && (err != nil || info.Mode().Perm()&0o111 == 0) {
 		t.Error("the launcher is not marked as runnable")
@@ -90,9 +100,13 @@ func TestReleaseFilesAgree(t *testing.T) {
 			t.Errorf("%s names %d servers, want 1", file, len(servers.MCPServers))
 		}
 		for name, server := range servers.MCPServers {
-			want := "mcp__plugin_" + manifest.Name + "_" + name + "__note_save"
-			if want != hook.PluginSaveTool {
-				t.Errorf("the assistant would be told to call %s, but the plugin provides %s", hook.PluginSaveTool, want)
+			// Claude Code names a plugin's tools by plugin and server; Codex by server only.
+			want, told := "mcp__plugin_"+manifest.Name+"_"+name+"__note_save", hook.PluginSaveTool
+			if strings.Contains(file, "codex") {
+				want, told = "mcp__"+name+"__note_save", hook.CodexSaveTool
+			}
+			if want != told {
+				t.Errorf("the assistant would be told to call %s, but %s provides %s", told, file, want)
 			}
 			// The plugin's own program, named directly: no shell script.
 			if server.Command != command || !reflect.DeepEqual(server.Args, []string{"mcp"}) {
@@ -101,8 +115,35 @@ func TestReleaseFilesAgree(t *testing.T) {
 		}
 	}
 
-	hooks, _ := os.ReadFile("../../plugin/hooks/hooks.json")
-	if !regexp.MustCompile(`"matcher": "mcp__plugin_attachment-memory_notes__note_\.\*\|mcp__notes__note_\.\*"`).Match(hooks) {
-		t.Error("the plugin's tool-approval step does not match its own note tools")
+	// The tool-approval steps must match our own note tools and nothing else.
+	var plugin struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+		} `json:"hooks"`
+	}
+	data, _ = os.ReadFile("../../plugin/hooks/hooks.json")
+	if err := json.Unmarshal(data, &plugin); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []string{"PreToolUse", "PermissionRequest"} {
+		groups := plugin.Hooks[event]
+		if len(groups) != 1 {
+			t.Fatalf("%s has %d steps, want 1", event, len(groups))
+		}
+		matcher := regexp.MustCompile(groups[0].Matcher)
+		for _, tool := range []string{hook.PluginSaveTool, hook.CodexSaveTool} {
+			if !matcher.MatchString(tool) {
+				t.Errorf("%s does not cover our own %s", event, tool)
+			}
+		}
+		for _, tool := range []string{"mcp__notes__note_save", "mcp__other__note_save", "x" + hook.CodexSaveTool, "mcp__plugin_other_notes__note_save"} {
+			if matcher.MatchString(tool) {
+				t.Errorf("%s would also cover %s, which is not ours", event, tool)
+			}
+		}
+	}
+	installer := regexp.MustCompile(hook.ToolMatcher)
+	if !installer.MatchString(hook.DirectSaveTool) || installer.MatchString("mcp__notes__note_save") {
+		t.Error("the installer's tool-approval step matches the wrong tools")
 	}
 }

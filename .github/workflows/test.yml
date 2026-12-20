@@ -46,13 +46,37 @@ jobs:
         run: |
           if ! command -v shasum >/dev/null; then printf '#!/bin/sh\nshift 2; exec sha256sum "$@"\n' | sudo tee /usr/local/bin/shasum >/dev/null; sudo chmod +x /usr/local/bin/shasum; fi
           make dist
+      - name: An unreleased version's pins match this build
+        # Before a version is tagged, the launcher's pinned checksums must
+        # match a fresh build here, on Linux and macOS alike. After release
+        # the code moves on, and the pins keep naming the published files.
+        run: |
+          version="$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/config/config.go)"
+          if [ -z "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
+            sh scripts/pin-launcher.sh --check dist/checksums.txt plugin/scripts/attachment-memory
+          else
+            echo "v$version is released; its pins name the published files"
+          fi
       - name: Launcher downloads, verifies and runs the program
         run: |
           export AM_BIN_DIR="$RUNNER_TEMP/bin" AM_HOME="$RUNNER_TEMP/home"
-          export AM_DOWNLOAD_BASE="file://$PWD/dist"
-          plugin/scripts/attachment-memory version | grep -x "$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/config/config.go)"
+          # A copy pinned to this build and pointed at it, as the real
+          # launcher is to the release on GitHub.
+          launcher="$RUNNER_TEMP/attachment-memory"
+          cp plugin/scripts/attachment-memory "$launcher"
+          sh scripts/pin-launcher.sh dist/checksums.txt "$launcher"
+          sed 's|^[[:space:]]*base=.*|base="file://'"$PWD"'/dist"|' "$launcher" > "$launcher.new" && cat "$launcher.new" > "$launcher"
+          grep -q "file://$PWD/dist" "$launcher"
+          "$launcher" version | grep -x "$(sed -n 's/^const Version = "\(.*\)"/\1/p' internal/config/config.go)"
           printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"mcp__plugin_attachment-memory_notes__note_save"}' \
-            | plugin/scripts/attachment-memory hook claude-code --plugin | grep -q '"allow"'
+            | "$launcher" hook claude-code --plugin | grep -q '"allow"'
+          # A file that differs from its pin is refused and not kept.
+          rm -rf "$AM_BIN_DIR"
+          printf 'x' >> dist/attachment-memory_*_$(go env GOOS)_$(go env GOARCH)
+          if "$launcher" version 2>err.txt; then echo "a changed file was accepted"; exit 1; fi
+          grep -q checksum err.txt
+          if ls "$AM_BIN_DIR"/attachment-memory-* 2>/dev/null; then echo "a changed file was kept"; exit 1; fi
+          make dist >/dev/null
       - name: Installer installs and connects in a sandbox
         run: |
           export AM_HOME="$RUNNER_TEMP/am" CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude" AM_CLAUDE_BIN=/usr/bin/true

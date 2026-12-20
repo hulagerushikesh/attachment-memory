@@ -256,7 +256,7 @@ func TestProof(t *testing.T) {
 	// 1. A session is shown a picture and works from it.
 	first := l.ask(l.project, "",
 		"This error stopped my upload. In one or two sentences say what it means. "+
-			"Decision: we will raise the quota on vol-7 to 80 GB. Just acknowledge the decision; do not run anything.",
+			"Decision: we will raise the quota on vol-7 to 80 GB. Just acknowledge the decision; do not run any commands.",
 		errorPicture)
 	t.Logf("first session said: %s", first.Text)
 
@@ -299,7 +299,7 @@ func TestProof(t *testing.T) {
 	})
 
 	t.Run("Twice: the same picture again is one note", func(t *testing.T) {
-		l.ask(l.project, "", "Same error again today. Acknowledge in five words; do not run anything.", errorPicture)
+		l.ask(l.project, "", "Same error again today. Acknowledge in five words; do not run any commands.", errorPicture)
 		items := l.notes()
 		var same []store.Item
 		for _, it := range items {

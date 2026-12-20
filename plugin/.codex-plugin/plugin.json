@@ -1,7 +1,7 @@
 {
   "name": "attachment-memory",
   "displayName": "Attachment Memory",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "Keeps a short note for every screenshot, file and link you paste, so later sessions still know what it showed and what was decided. Works in Claude Code and Codex. Local only, no tracking.",
   "author": {
     "name": "Rushikesh Hulage",
@@ -15,7 +15,7 @@
   "interface": {
     "displayName": "Attachment Memory",
     "shortDescription": "Remember the screenshots, files and links you share",
-    "longDescription": "Keeps a short written note for every screenshot, document and link you share: what it showed, the exact details, why you shared it and what was decided. New chats get these notes back automatically, and notes are shared between Codex and Claude Code. Notes are stored in one file on your computer; the original files are not kept. On first use the plugin downloads its program from this project's GitHub releases and checks it against the published checksum. After installing, approve its steps once with /hooks.",
+    "longDescription": "Keeps a short written note for every screenshot, document and link you share: what it showed, the exact details, why you shared it and what was decided. New chats get these notes back automatically, and notes are shared between Codex and Claude Code. Notes are stored in one file on your computer; the original files are not kept. On first use the plugin downloads its program from this project's GitHub releases and checks it against a checksum built into the plugin. After installing, approve its steps once with /hooks.",
     "developerName": "Rushikesh Hulage",
     "category": "Productivity",
     "capabilities": ["Read", "Write"],

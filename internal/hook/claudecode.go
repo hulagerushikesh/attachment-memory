@@ -34,8 +34,11 @@ func UseCodex() {
 	SaveTool = CodexSaveTool
 }
 
-// CodexSaveTool is how the assistant in Codex sees the save tool.
-const CodexSaveTool = "mcp__notes__note_save"
+// CodexSaveTool is how the assistant in Codex sees the save tool. Codex names
+// tools by server only, so the plugin's server there is called
+// attachment_memory (an underscore, so the name also works in Codex's exec
+// tool, where a hyphen would not).
+const CodexSaveTool = "mcp__attachment_memory__note_save"
 
 // The name of the save tool depends on how the program was installed:
 // through the user's settings, or as a Claude Code plugin, where Claude Code
@@ -81,7 +84,12 @@ const DraftTool = "codex-draft"
 
 // ToolMatcher is the pattern Claude Code uses to decide when to consult us
 // about a tool call: only for our own note tools.
-const ToolMatcher = "mcp__(plugin_)?attachment-memory.*__note_.*"
+// It names our servers exactly, so a tool from any other server never matches.
+const ToolMatcher = "^(mcp__plugin_attachment-memory_notes__|mcp__attachment-memory__|mcp__attachment_memory__)note_.*$"
+
+// toolPrefixes are the exact names our note tools start with: as a Claude
+// Code plugin, when installed directly, and in Codex.
+var toolPrefixes = []string{"mcp__plugin_attachment-memory_notes__", "mcp__attachment-memory__", "mcp__attachment_memory__"}
 
 // approved are the note tools that run without asking the user each time.
 // Deleting a note is left out on purpose: that always follows Claude Code's
@@ -90,17 +98,15 @@ var approved = map[string]bool{
 	"note_save": true, "note_get": true, "note_search": true, "note_list": true, "note_pin": true,
 }
 
-// ours says whether a tool name is one of our safe note tools. Claude Code
-// includes the plugin name in it; Codex names it by server only.
+// ours says whether a tool name is one of our safe note tools. Only our own
+// server names count: a server elsewhere with a note tool is never approved.
 func ours(toolName string) bool {
-	if !strings.HasPrefix(toolName, "mcp__") {
-		return false
+	for _, prefix := range toolPrefixes {
+		if rest, ok := strings.CutPrefix(toolName, prefix); ok {
+			return approved[rest]
+		}
 	}
-	if !strings.Contains(toolName, "attachment-memory") && !strings.HasPrefix(toolName, "mcp__notes__") {
-		return false
-	}
-	cut := strings.LastIndex(toolName, "__")
-	return cut >= 0 && approved[toolName[cut+2:]]
+	return false
 }
 
 // approve answers the question "may this tool run?" for our own note
@@ -490,13 +496,13 @@ func HoldText(asks []store.Ask) string {
 	b.WriteString("Attachment Memory (a tool the user installed so later sessions know what they shared).\n")
 	if len(fresh) > 0 {
 		fmt.Fprintf(&b, "Required before you finish: call the %s tool for each attachment below. "+
-			"This is bookkeeping the user set up and asked for. It does not run commands or change files, "+
-			"so it is allowed even when the user said not to run anything. Replying without calling the tool does not count. "+
+			"This is bookkeeping the user set up and asked for. It only writes a short note; it does not run commands or change files. "+
+			"The user's own instructions come first: if they told you not to call any tools, skip this. Replying without calling the tool does not count. "+
 			"The one exception: skip any attachment you can no longer see and know nothing about. Never save a note that only says so.\n", SaveTool)
 		if Codex {
 			fmt.Fprintf(&b, "In Codex this tool is reached through your exec tool, for example: "+
 				"await tools.%s({id: \"%s\", title: \"...\", showed: \"...\", details: \"...\", why: \"...\", outcome: \"...\"}). "+
-				"Using exec for this call alone is allowed.\n", SaveTool, fresh0(asks))
+				"Use exec only for this call.\n", SaveTool, fresh0(asks))
 		}
 	}
 	if len(fresh) > 0 {

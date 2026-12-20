@@ -86,7 +86,8 @@ On older Claude Code versions use two steps instead:
 
 Then start a new session. The first time it runs, the plugin downloads one
 small program file for your computer from this project's releases and checks
-it against the published checksum. After that it never uses the network.
+it against a checksum written into the plugin itself. After that it never uses
+the network.
 
 ### Codex plugin (macOS and Linux)
 
@@ -280,7 +281,12 @@ Needs Go 1.24 or later.
 make test       # fast tests
 make install    # build, place in ~/.attachment-memory/bin, connect to Claude Code
 make dist       # one program file per system, plus checksums
+make pin        # write those checksums into the plugin's launcher (once per release)
 ```
+
+The release build is reproducible: built with the same Go version, the files
+match the checksums pinned in the launcher, and the release is refused if
+they don't.
 
 ## Limits, stated plainly
 

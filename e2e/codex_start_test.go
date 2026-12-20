@@ -107,7 +107,7 @@ func TestCodexStart(t *testing.T) {
 	}
 	use := func(n int, tool string, arguments map[string]any) string {
 		data, _ := json.Marshal(ask(n, "mcpServer/tool/call", map[string]any{
-			"threadId": id, "server": "notes", "tool": tool, "arguments": arguments}))
+			"threadId": id, "server": "attachment_memory", "tool": tool, "arguments": arguments}))
 		return string(data)
 	}
 	saved := use(3, "note_save", map[string]any{"url": "https://example.com/plan", "title": "The plan"})

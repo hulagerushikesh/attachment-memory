@@ -27,6 +27,8 @@ jobs:
           printf '#!/bin/sh\nshift 2; exec sha256sum "$@"\n' | sudo tee /usr/local/bin/shasum >/dev/null
           sudo chmod +x /usr/local/bin/shasum
           make dist
+      - name: The files match the checksums pinned in the plugin's launcher
+        run: sh scripts/pin-launcher.sh --check dist/checksums.txt plugin/scripts/attachment-memory
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

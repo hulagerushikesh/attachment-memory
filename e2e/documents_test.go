@@ -28,7 +28,7 @@ func TestDocuments(t *testing.T) {
 		)
 		first := l.ask(l.project, "",
 			"This purchase order came in. Say in one sentence what is due and when. "+
-				"Decision: we pay it on 2026-12-10 from the operations budget. Just acknowledge; do not run anything.",
+				"Decision: we pay it on 2026-12-10 from the operations budget. Just acknowledge; do not run any commands.",
 			pdf)
 		t.Logf("first session said: %s", first.Text)
 		it := only(t, l, "document")
@@ -50,7 +50,7 @@ func TestDocuments(t *testing.T) {
 		os.WriteFile(log, []byte("2026-11-27 09:12 deploy job 3318 FAILED: migration 0042_add_index timed out after 600s on db-replica-2\n"), 0o600)
 		first := l.ask(l.project, "",
 			"Here is the log from yesterday: @"+log+" . Say in one sentence what failed. "+
-				"Decision: we rerun migration 0042 on db-replica-1 instead. Just acknowledge; do not run anything.")
+				"Decision: we rerun migration 0042 on db-replica-1 instead. Just acknowledge; do not run any commands.")
 		t.Logf("first session said: %s", first.Text)
 		it := only(t, l, "file")
 		if !it.HasNote() {
@@ -72,7 +72,7 @@ func TestDocuments(t *testing.T) {
 		pdf := filepath.Join(outside, "contract-summary.pdf")
 		os.WriteFile(pdf, testkit.TextPDF("Contract C-5520 renewal", "Notice period: 60 days"), 0o600)
 		first := l.ask(l.project, "",
-			"Keep this for later: @"+pdf+" . Decision: legal reviews it on Friday. Acknowledge in five words; do not run anything.")
+			"Keep this for later: @"+pdf+" . Decision: legal reviews it on Friday. Acknowledge in five words; do not run any commands.")
 		t.Logf("first session said: %s", first.Text)
 		var it *store.Item
 		for _, x := range l.notes() {

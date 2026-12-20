@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "notes": {
+    "attachment_memory": {
       "command": "./scripts/attachment-memory",
       "args": [
         "mcp"

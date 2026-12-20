@@ -3,7 +3,7 @@ BIN     := $(BIN_DIR)/attachment-memory
 VERSION := $(shell sed -n 's/^const Version = "\(.*\)"/\1/p' internal/config/config.go)
 TARGETS := darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64
 
-.PHONY: build test proof benchmark proof-documents proof-plugin proof-codex proof-codex-start dist install uninstall check-install validate
+.PHONY: build test proof benchmark pin check-pins proof-documents proof-plugin proof-codex proof-codex-start dist install uninstall check-install validate
 
 build:
 	go build -o bin/attachment-memory ./cmd/attachment-memory
@@ -47,9 +47,19 @@ dist:
 		os=$${t%/*}; arch=$${t#*/}; ext=""; [ $$os = windows ] && ext=".exe"; \
 		out=dist/attachment-memory_$(VERSION)_$${os}_$${arch}$$ext; \
 		echo "building $$out"; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o $$out ./cmd/attachment-memory || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -buildvcs=false -ldflags "-s -w" -o $$out ./cmd/attachment-memory || exit 1; \
 	done
 	cd dist && shasum -a 256 attachment-memory_* > checksums.txt
+
+# Write the release files' checksums into the plugin's launcher. Run once per
+# release, after the version is bumped and the code is final. The build is
+# reproducible, so the release workflow's own build must give the same files.
+pin: dist
+	sh scripts/pin-launcher.sh dist/checksums.txt plugin/scripts/attachment-memory
+
+# Fail if the launcher's pins differ from a fresh build.
+check-pins: dist
+	sh scripts/pin-launcher.sh --check dist/checksums.txt plugin/scripts/attachment-memory
 
 # Check the plugin and listing files the way Claude Code reads them.
 validate:

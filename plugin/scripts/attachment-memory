@@ -3,12 +3,12 @@
 #
 # The plugin itself holds no program file. The first time it runs, this
 # script downloads the one program file for this computer from the project's
-# GitHub releases, checks it against the published checksum, and keeps it in
-# ~/.attachment-memory/bin. After that it starts the kept copy and never
-# uses the network again.
+# GitHub releases, checks it against the SHA-256 written below (not one
+# fetched alongside the download), and keeps it in ~/.attachment-memory/bin.
+# After that it starts the kept copy and never uses the network again.
 set -u
 
-VERSION="0.3.5"
+VERSION="0.3.6"
 REPO="hulagerushikesh/attachment-memory"
 
 fail() {
@@ -40,16 +40,30 @@ esac
 ext=""
 [ "$os" = windows ] && ext=".exe"
 
+# The SHA-256 of each program file in this version's release. Written by
+# "make pin" from the release build, which is reproducible: the release
+# workflow rebuilds the files and refuses to publish if any differs.
+# BEGIN PINS
+case "$os/$arch" in
+darwin/amd64) want="ee4f69037af9c3f09b0ab647e38066138c43643c097ffb854dc3b22da0129858" ;;
+darwin/arm64) want="6dfcb7848469972589fbfdef9813c48f90b488704465ee7b7b692dd892c53cd4" ;;
+linux/amd64) want="766b5c994af5cf129a7f7fb66ef9226d951fe9d8f0ac4bf053fc9e532b10d3c3" ;;
+linux/arm64) want="15864ed098f82bccc107ccd22b453ba435702b869894c8b9451f5b32f7a48728" ;;
+windows/amd64) want="8b0e9e5ba4c4ab6402ed54e4817f96fb18779a28355dcd56aee7f73b00c819af" ;;
+windows/arm64) want="5613cb4cdf56fb02720460c9d7b62732b08b5c62fcec745a9848e56b704def15" ;;
+esac
+# END PINS
+
 # One shared place, so Claude Code and Codex use the same kept copy.
 dir="${AM_BIN_DIR:-${AM_HOME:-$HOME/.attachment-memory}/bin}"
 bin="$dir/attachment-memory-$VERSION$ext"
 
 if [ ! -x "$bin" ]; then
 	asset="attachment-memory_${VERSION}_${os}_${arch}${ext}"
-	base="${AM_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download/v$VERSION}"
+	base="https://github.com/$REPO/releases/download/v$VERSION"
 	mkdir -p "$dir" || fail "could not create $dir"
 	tmp="$dir/.download-$$"
-	trap 'rm -f "$tmp" "$tmp.sums"' EXIT
+	trap 'rm -f "$tmp"' EXIT
 
 	fetch() {
 		if command -v curl >/dev/null 2>&1; then
@@ -61,9 +75,6 @@ if [ ! -x "$bin" ]; then
 		fi
 	}
 	fetch "$base/$asset" "$tmp" || fail "could not download $base/$asset"
-	fetch "$base/checksums.txt" "$tmp.sums" || fail "could not download $base/checksums.txt"
-
-	want="$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1 }' "$tmp.sums")"
 	if command -v sha256sum >/dev/null 2>&1; then
 		got="$(sha256sum "$tmp" | awk '{ print $1 }')"
 	elif command -v shasum >/dev/null 2>&1; then
@@ -71,10 +82,9 @@ if [ ! -x "$bin" ]; then
 	else
 		fail "no checksum tool (sha256sum or shasum) was found, so the download was not trusted"
 	fi
-	[ -n "$want" ] && [ "$want" = "$got" ] || fail "the download did not match its published checksum, so it was thrown away"
+	[ -n "$want" ] && [ "$want" = "$got" ] || fail "the download did not match its pinned checksum, so it was thrown away"
 
 	chmod 755 "$tmp" && mv -f "$tmp" "$bin" || fail "could not keep the program in $dir"
-	rm -f "$tmp.sums"
 	trap - EXIT
 fi
 

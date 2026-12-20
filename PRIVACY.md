@@ -24,8 +24,9 @@ account, no usage tracking, no crash reports, no update checks.
 Two moments use the network, both only to install:
 
 - The **plugin** downloads its program file once, from this project's GitHub
-  releases, and checks it against the published checksum.
-- The **installer** does the same when you run it.
+  releases, and checks it against a checksum written into the plugin itself.
+- The **installer** downloads it the same way when you run it, and checks it
+  against the release's published checksum.
 
 Your notes are part of your Claude Code conversation when the assistant
 writes or reads them, like anything else in that conversation. Attachment

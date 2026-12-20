@@ -34,8 +34,8 @@ In Claude Code on macOS or Linux:
 
 Then start a new session. The first time it runs, the plugin downloads one
 small program file for your computer from this project's GitHub releases and
-checks it against the published checksum. After that it never uses the
-network.
+checks it against a checksum written into the plugin itself. After that it
+never uses the network.
 
 On Windows, use the installer described in the
 [full README](https://github.com/hulagerushikesh/attachment-memory#readme).
