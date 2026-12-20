@@ -20,6 +20,8 @@ get those notes back automatically.
   cloud, no usage tracking. See [PRIVACY.md](PRIVACY.md).
 - **Small.** It keeps notes, never your original files.
 - **Automatic.** You paste as usual. There is nothing to remember.
+- **Built on MCP.** Notes are read and written through a local
+  [MCP server](#the-mcp-server) with six note tools.
 - **Free and open source** under the Apache 2.0 licence.
 
 ## What it looks like
@@ -179,6 +181,40 @@ these commands. With the plugin, you can also just ask the assistant to
 - **Housekeeping.** Notes belong to the project folder they came from. Other
   projects find them only when you search all projects. Notes unused for 90
   days expire, pinned notes stay, and the store is capped at 20 MB.
+
+## The MCP server
+
+The note store is a local [Model Context Protocol](https://modelcontextprotocol.io)
+(MCP) server. `attachment-memory mcp` speaks MCP over stdio, written in Go
+with no SDK, and offers six tools:
+
+| Tool | What it does |
+|---|---|
+| `note_save` | Write or update one note, or several in one call |
+| `note_get` | Read one note in full |
+| `note_search` | Find notes containing all the given words |
+| `note_list` | List notes, most recently used first |
+| `note_pin` | Keep a note from expiring, or unpin it |
+| `note_delete` | Delete a note and its history |
+
+The Claude Code and Codex plugins start this server for you. Any other MCP
+client can run it too. After using the installer, add it like this, with
+your own home folder in the path:
+
+```json
+{
+  "mcpServers": {
+    "attachment-memory": {
+      "command": "/Users/you/.attachment-memory/bin/attachment-memory",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+On its own, the server only stores and finds notes. Noticing what you paste
+and asking for a note is done by the plugin's hooks, which only Claude Code
+and Codex have today.
 
 ## What it notes
 
