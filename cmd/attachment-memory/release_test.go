@@ -49,7 +49,7 @@ func TestReleaseFilesAgree(t *testing.T) {
 	// The launcher trusts only checksums written into it, one per release
 	// file, and has no setting that sends the download anywhere else.
 	launcher, _ := os.ReadFile("../../plugin/scripts/attachment-memory")
-	if pins := regexp.MustCompile(`(?m)^[a-z]+/(amd64|arm64)\) want="[0-9a-f]{64}" ;;$`).FindAll(launcher, -1); len(pins) != 6 {
+	if pins := regexp.MustCompile(`(?m)^[a-z]+/(amd64|arm64)\) want="[0-9a-f]{64}" ;;\r?$`).FindAll(launcher, -1); len(pins) != 6 {
 		t.Errorf("the launcher pins %d release files, want 6 (run make pin)", len(pins))
 	}
 	if strings.Contains(string(launcher), "AM_DOWNLOAD_BASE") || strings.Contains(string(launcher), "checksums.txt") {
