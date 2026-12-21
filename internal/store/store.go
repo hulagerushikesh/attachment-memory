@@ -227,6 +227,24 @@ CREATE INDEX IF NOT EXISTS event_attachment ON event(attachment_id);
 CREATE INDEX IF NOT EXISTS session_item_attachment ON session_item(attachment_id);
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+-- Decisions the user and the assistant agreed about a project. They never
+-- expire; a changed decision is marked replaced and points to its successor.
+CREATE TABLE IF NOT EXISTS decision (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  folder TEXT NOT NULL,
+  title TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  why TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  replaced_by INTEGER,
+  session TEXT NOT NULL DEFAULT '',
+  tool TEXT NOT NULL DEFAULT '',
+  created TEXT NOT NULL,
+  updated TEXT NOT NULL,
+  secrets_removed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS decision_folder ON decision(folder, updated);
 `
 
 // Open opens the store, creating it on first use.
@@ -801,6 +819,12 @@ func (s *Store) DeleteFolder(folder string) (int, error) {
 		if err := s.Delete(it.ID); err != nil && !errors.Is(err, ErrNotFound) {
 			return 0, err
 		}
+	}
+	if folder == "" {
+		_, _ = s.db.Exec(`DELETE FROM decision`)
+	} else {
+		clause, params := folderClause(folder)
+		_, _ = s.db.Exec(`DELETE FROM decision WHERE `+clause, params...)
 	}
 	if folder == "" {
 		_, _ = s.db.Exec(`DELETE FROM event`)

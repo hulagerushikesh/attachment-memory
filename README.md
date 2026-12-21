@@ -164,6 +164,25 @@ these commands. With the plugin, you can also just ask the assistant to
 | `pause` / `resume` | Stop or restart capturing |
 | `exclude DIR` / `include DIR` | Never capture in a folder, or allow it again |
 
+## Decisions
+
+Attachment Memory also keeps the **decisions** you agree with your
+assistant: a choice ("Postgres, not SQLite"), something ruled out, a plan, or
+a question parked on purpose. The assistant records them itself and never
+asks you about it. A new session, in Claude Code, Codex or any other tool that
+uses the note server, starts with the project's current decisions (at most
+10 lines). A changed decision replaces the old one, which is kept with a link
+to its successor.
+
+| Command | What it does |
+|---|---|
+| `decisions` | Current decisions for this project (`--all`, `--history`) |
+| `decisions show D-0007` | One decision in full, with its reasons |
+| `decisions delete D-0007` | Delete a decision |
+| `decisions file on` | Keep a `DECISIONS.md` in this project, which any AI tool can read. Off unless you turn it on |
+
+Decisions never expire. `export` and `delete` include them.
+
 ## How it works
 
 - **Spotting.** At the end of each reply, it reads the new part of Claude

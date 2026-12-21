@@ -1,5 +1,15 @@
 # Changes
 
+## Unreleased
+
+- **Decisions.** The assistant now keeps the decisions you agree about a
+  project (a choice, something ruled out, a plan, a question parked on
+  purpose) and a new session, in any tool, starts with them. It never asks
+  you about it. New note tools `decision_save`, `decision_get`,
+  `decision_list` and `decision_delete`, and a `decisions` command.
+- **DECISIONS.md, if you want it.** `attachment-memory decisions file on`
+  keeps a readable list in the project for AI tools without the plugin.
+
 ## 0.3.6
 
 Three safety changes, asked for by a plugin directory's reviewer:

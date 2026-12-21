@@ -294,8 +294,8 @@ func TestPausedAndExcludedLeaveNoTrace(t *testing.T) {
 func TestSummaryIsToldToKeepNoteIds(t *testing.T) {
 	w := newWorld(t)
 	w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
-	if out := w.fire("PreCompact", "s1", map[string]any{"trigger": "auto"}); out != "" {
-		t.Errorf("a session with no notes should add nothing to the summary: %q", out)
+	if out := w.fire("PreCompact", "s1", map[string]any{"trigger": "auto"}); strings.Contains(out, "A-0042") || !strings.Contains(out, "not saved") {
+		t.Errorf("a session with no notes should ask the summary only about decisions: %q", out)
 	}
 	w.paste("s1", "x", testkit.PNG(1))
 	w.fire("Stop", "s1", nil)
@@ -535,6 +535,41 @@ func TestPlainRepliesNeverLeadToARequest(t *testing.T) {
 		w.paste("s1", "question")
 		if out := w.fire("Stop", "s1", nil); out != "" {
 			t.Fatalf("reply %d led to a request: %q", i, out)
+		}
+	}
+}
+
+func TestDecisionsReturnWithTheProjectAndAfterCompaction(t *testing.T) {
+	w := newWorld(t)
+	// No attachments at all: the decisions still come back.
+	if _, _, err := w.st.SaveDecision(store.DecisionFields{Title: "Use Postgres, not SQLite", Why: "several writers"}, w.folder, "old", "codex"); err != nil {
+		t.Fatal(err)
+	}
+	out := w.fire("SessionStart", "s1", map[string]any{"source": "startup"})
+	if !strings.Contains(out, "D-0001") || !strings.Contains(out, "Use Postgres, not SQLite") || strings.Contains(out, "not saved") {
+		t.Errorf("new session was given %q", out)
+	}
+	out = w.fire("SessionStart", "s1", map[string]any{"source": "compact"})
+	if !strings.Contains(out, "D-0001") || !strings.Contains(out, "not saved") {
+		t.Errorf("after compaction the session was given %q", out)
+	}
+	// Another project sees none of them.
+	other := w.fire("SessionStart", "s2", map[string]any{"source": "startup", "cwd": t.TempDir()})
+	if strings.Contains(other, "D-0001") {
+		t.Errorf("another project was given this project's decisions: %q", other)
+	}
+}
+
+func TestDecisionToolsAreApprovedButDeleteIsNot(t *testing.T) {
+	w := newWorld(t)
+	for _, tool := range []string{"mcp__plugin_attachment-memory_notes__decision_save", "mcp__attachment_memory__decision_list", "mcp__attachment-memory__decision_get"} {
+		if out := w.fire("PreToolUse", "s1", map[string]any{"tool_name": tool}); !strings.Contains(out, `"allow"`) {
+			t.Errorf("%s should run without asking", tool)
+		}
+	}
+	for _, tool := range []string{"mcp__plugin_attachment-memory_notes__decision_delete", "mcp__notes__decision_save"} {
+		if out := w.fire("PreToolUse", "s1", map[string]any{"tool_name": tool}); strings.Contains(out, `"allow"`) {
+			t.Errorf("%s must not be approved by us", tool)
 		}
 	}
 }

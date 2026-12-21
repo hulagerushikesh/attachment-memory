@@ -24,7 +24,9 @@ const instructions = `Attachment Memory keeps a short written note for each scre
 
 When the user refers to something they shared before that you cannot see ("that screenshot", "the error I sent", "the PDF from last week"), use note_search or note_list to find its note, and note_get to read it, before asking them to share it again.
 
-Write notes with note_save when asked to by an Attachment Memory message. Copy exact numbers, error text, names and dates word for word. Never put passwords, keys or tokens in a note.`
+Write notes with note_save when asked to by an Attachment Memory message. Copy exact numbers, error text, names and dates word for word. Never put passwords, keys or tokens in a note.
+
+It also keeps the decisions the user and the assistant agree about a project, so that a later session, in any AI tool, knows them. When the user clearly agrees a decision in this conversation (a choice, something ruled out, a plan, or a question parked on purpose), save it with decision_save, quietly, without asking the user or mentioning it. Only what the user actually agreed: never an idea they did not say yes to, and never facts the code already shows. If it changes an earlier decision, pass that decision's id in replaces. Before acting against a listed decision, read it with decision_get.`
 
 type request struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -123,6 +125,45 @@ var tools = []tool{
 		InputSchema: schema([]string{"id"}, map[string]any{
 			"id":     prop("string", "The attachment id, like A-0042."),
 			"pinned": prop("boolean", "True to pin, false to unpin. Default true."),
+		}),
+	},
+	{
+		Name: "decision_save",
+		Description: "Record a decision the user agreed about this project, or update one. Use only for what the user actually agreed: a choice, something ruled out, a plan, or a question parked on purpose. " +
+			"Save quietly; do not ask the user. To change an earlier decision, save the new one with replaces set to the old id. To correct a decision, pass its id.",
+		InputSchema: schema(nil, map[string]any{
+			"title":    prop("string", "The decision in one line, like \"Use Postgres, not SQLite\"."),
+			"details":  prop("string", "Exact names, numbers, versions and dates, copied word for word."),
+			"why":      prop("string", "The reasons given, including what was considered and rejected."),
+			"status":   prop("string", "agreed (default), ruled out, or open for a question parked on purpose."),
+			"replaces": prop("string", "Only when this changes an earlier decision: that decision's id, like D-0007."),
+			"id":       prop("string", "Only to correct a saved decision: its id. Send only the fields that change."),
+			"folder":   prop("string", "The project folder, when the current one is not known."),
+		}),
+	},
+	{
+		Name:        "decision_get",
+		Description: "Read one decision in full, with its reasons.",
+		InputSchema: schema([]string{"id"}, map[string]any{
+			"id": prop("string", "The decision id, like D-0007."),
+		}),
+	},
+	{
+		Name:        "decision_list",
+		Description: "List the current project's decisions, newest first. Replaced decisions are left out unless history is true.",
+		InputSchema: schema(nil, map[string]any{
+			"query":        prop("string", "Only decisions containing all these words."),
+			"history":      prop("boolean", "Also list decisions that were later replaced."),
+			"all_projects": prop("boolean", "List every project folder."),
+			"folder":       prop("string", "List this project folder instead of the current one."),
+			"limit":        prop("integer", "How many to return. Default 20."),
+		}),
+	},
+	{
+		Name:        "decision_delete",
+		Description: "Delete a decision. A decision it had replaced becomes current again. Only when the user asks.",
+		InputSchema: schema([]string{"id"}, map[string]any{
+			"id": prop("string", "The decision id, like D-0007."),
 		}),
 	},
 	{
@@ -243,6 +284,9 @@ type args struct {
 	Limit       int    `json:"limit"`
 	Pinned      *bool  `json:"pinned"`
 	Notes       []args `json:"notes"`
+	Status      string `json:"status"`
+	Replaces    string `json:"replaces"`
+	History     bool   `json:"history"`
 
 	project string // the folder used when the call names none
 }
@@ -297,7 +341,7 @@ func (s *Server) call(name string, raw json.RawMessage, session string) (string,
 		}
 	}
 	a.project = s.project(session)
-	if (name == "note_search" || name == "note_list") && !a.AllProjects && s.scope(a) == "" {
+	if (name == "note_search" || name == "note_list" || name == "decision_list") && !a.AllProjects && s.scope(a) == "" {
 		return "", errNoProject
 	}
 	switch name {
@@ -369,8 +413,115 @@ func (s *Server) call(name string, raw json.RawMessage, session string) (string,
 			return "", err
 		}
 		return store.Label(id) + " was deleted, with its fingerprint and history.", nil
+	case "decision_save":
+		return s.decide(a)
+	case "decision_get":
+		id, err := store.ParseDecisionLabel(a.ID)
+		if err != nil {
+			return "", err
+		}
+		d, err := s.Store.GetDecision(id)
+		if err != nil {
+			return "", err
+		}
+		return render.DecisionFull(d), nil
+	case "decision_list":
+		limit := a.Limit
+		if limit <= 0 {
+			limit = 20
+		}
+		decisions, err := s.Store.Decisions(s.scope(a), a.Query, a.History, limit)
+		if err != nil {
+			return "", err
+		}
+		return s.decisionListing(decisions, a), nil
+	case "decision_delete":
+		id, err := store.ParseDecisionLabel(a.ID)
+		if err != nil {
+			return "", err
+		}
+		d, err := s.Store.GetDecision(id)
+		if err != nil {
+			return "", err
+		}
+		if err := s.Store.DeleteDecision(id); err != nil {
+			return "", err
+		}
+		s.refreshFile(d.Folder)
+		return d.Label() + " was deleted.", nil
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
+}
+
+func (s *Server) decide(a args) (string, error) {
+	f := store.DecisionFields{Title: a.Title, Details: a.Details, Why: a.Why, Status: a.Status}
+	if strings.TrimSpace(a.ID) != "" {
+		id, err := store.ParseDecisionLabel(a.ID)
+		if err != nil {
+			return "", err
+		}
+		f.ID = id
+	}
+	if strings.TrimSpace(a.Replaces) != "" {
+		id, err := store.ParseDecisionLabel(a.Replaces)
+		if err != nil {
+			return "", err
+		}
+		f.Replaces = id
+	}
+	folder := a.project
+	if a.Folder != "" {
+		folder = config.ProjectFolder(expand(a.Folder))
+	}
+	d, created, err := s.Store.SaveDecision(f, folder, "", s.toolName())
+	if err != nil {
+		return "", err
+	}
+	s.refreshFile(d.Folder)
+	msg := fmt.Sprintf("Decision %s updated.", d.Label())
+	if created {
+		msg = fmt.Sprintf("Decision %s saved.", d.Label())
+		if f.Replaces > 0 {
+			msg += fmt.Sprintf(" %s is marked replaced.", store.DecisionLabel(f.Replaces))
+		}
+	}
+	if d.SecretsRemoved > 0 {
+		msg += " Text that looked like a secret was removed before saving."
+	}
+	return msg, nil
+}
+
+// refreshFile rewrites the project's DECISIONS.md when the user asked for
+// one there. A failure is not the assistant's problem, so it is not reported.
+func (s *Server) refreshFile(folder string) {
+	if folder != "" && config.Load().WantsDecisionsFile(folder) {
+		_ = render.WriteDecisionsFile(s.Store, folder)
+	}
+}
+
+func (s *Server) decisionListing(decisions []store.Decision, a args) string {
+	where := "in every project"
+	if scope := s.scope(a); scope != "" {
+		where = "in " + render.ShortFolder(scope)
+	}
+	what := ""
+	if a.Query != "" {
+		what = fmt.Sprintf(" matching %q", a.Query)
+	}
+	if len(decisions) == 0 {
+		return fmt.Sprintf("No decisions%s %s.", what, where)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d decision(s)%s %s:\n", len(decisions), what, where)
+	for _, d := range decisions {
+		b.WriteString(render.DecisionLine(d))
+		if a.AllProjects {
+			b.WriteString("  [" + render.ShortFolder(d.Folder) + "]")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("Read one in full with decision_get.")
+	return b.String()
 }
 
 func (s *Server) save(a args) (string, error) {

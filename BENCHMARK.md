@@ -49,3 +49,26 @@ with no person involved:
   that the questions can't be guessed. It doesn't compare against other
   memory tools.
 - Claude Code version 2.1.352 on macOS. Codex was not benchmarked.
+
+## Decisions (21 Dec 2026)
+
+Six decisions were agreed in real Claude Code sessions (smallest model):
+a choice, a proposal followed by "agreed", something ruled out, a plan, a
+parked question and a discussion followed by "right, … it is". Then a
+brand-new session was asked about each, with and without the plugin.
+
+| | With Attachment Memory | Without |
+|---|---|---|
+| Decisions recorded | **6 of 6** | none |
+| Facts right in a new session | **14 of 14** | 0 of 14 |
+| Ideas nobody agreed to, saved as decisions | **0 of 4** | n/a |
+| A changed decision replaced the old one | **yes**, and the new session gave the new choice and its reason | n/a |
+
+The "without" column scored 2 of 14 by substring, but both were the
+question's own words in "I can't find any decision about …", so in substance
+it was 0. Raw results: [docs/benchmark/decisions-2026-12-21.json](docs/benchmark/decisions-2026-12-21.json).
+
+**Limits.** One run, one model, six decisions stated clearly. Real
+conversations are vaguer. In 7 replies the assistant mentioned that it had
+saved a decision (never asking the user). Cross-tool recall, decided in
+Claude Code and asked in Codex, was not part of this run.

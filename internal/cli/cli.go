@@ -31,6 +31,13 @@ Your notes
   export [--all] [--json] [--out FILE]
                                Write notes out as readable text or data
 
+Decisions agreed with your assistants
+  decisions [--all] [--history]
+                               Current decisions for this project (or every project)
+  decisions show D-0007        One decision in full, with its reasons
+  decisions delete D-0007      Delete one decision
+  decisions file on | off      Keep a DECISIONS.md in this project, readable by any AI tool
+
 How it is doing
   stats [--all]                Capture rate and other numbers
   doctor                       Check that everything is connected
@@ -330,6 +337,9 @@ func run(cmd string, args []string, out io.Writer) error {
 		}
 		return nil
 
+	case "decisions":
+		return decisions(st, args, out)
+
 	case "show":
 		id, err := oneID(args)
 		if err != nil {
@@ -388,14 +398,14 @@ func run(cmd string, args []string, out io.Writer) error {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "Deleted all %d note(s), with their fingerprints and history.\n", n)
+			fmt.Fprintf(out, "Deleted all %d note(s), with their fingerprints and history, and every decision.\n", n)
 		case f.values["folder"] != "":
 			dir := absFolder(f.values["folder"])
 			n, err := st.DeleteFolder(dir)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "Deleted %d note(s) filed under %s.\n", n, render.ShortFolder(dir))
+			fmt.Fprintf(out, "Deleted %d note(s) and the decisions filed under %s.\n", n, render.ShortFolder(dir))
 		default:
 			id, err := oneID(f.rest)
 			if err != nil {
@@ -414,9 +424,13 @@ func run(cmd string, args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
+		decided, err := st.Decisions(scope(f), "", true, 0)
+		if err != nil {
+			return err
+		}
 		var data []byte
 		if f.bools["json"] {
-			data, err = json.MarshalIndent(exportRows(items), "", "  ")
+			data, err = json.MarshalIndent(append(exportRows(items), decisionRows(decided)...), "", "  ")
 			if err != nil {
 				return err
 			}
@@ -429,13 +443,20 @@ func run(cmd string, args []string, out io.Writer) error {
 				b.WriteString("\n---\n\n")
 				b.WriteString(render.Full(it))
 			}
+			if len(decided) > 0 {
+				fmt.Fprintf(&b, "\n---\n\n# Decisions (%d)\n", len(decided))
+				for _, d := range decided {
+					b.WriteString("\n---\n\n")
+					b.WriteString(render.DecisionFull(d))
+				}
+			}
 			data = []byte(b.String())
 		}
 		if path := f.values["out"]; path != "" {
 			if err := os.WriteFile(path, data, 0o600); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "Wrote %d note(s) to %s\n", len(items), path)
+			fmt.Fprintf(out, "Wrote %d note(s) and %d decision(s) to %s\n", len(items), len(decided), path)
 			return nil
 		}
 		_, err = out.Write(data)
@@ -523,4 +544,97 @@ func printStats(out io.Writer, st store.Stats, folder string, cfg config.Config)
 	if cfg.Paused {
 		fmt.Fprintln(out, "Capture is PAUSED. Run: attachment-memory resume")
 	}
+}
+
+func decisions(st *store.Store, args []string, out io.Writer) error {
+	f := parse(args, "folder")
+	sub := ""
+	if len(f.rest) > 0 {
+		sub = f.rest[0]
+	}
+	switch sub {
+	case "":
+		folder := scope(f)
+		list, err := st.Decisions(folder, "", f.bools["history"], 0)
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintf(out, "No decisions for %s.\n", scopeName(folder))
+			return nil
+		}
+		fmt.Fprintf(out, "%d decision(s) for %s:\n", len(list), scopeName(folder))
+		for _, d := range list {
+			line := render.DecisionLine(d)
+			if folder == "" {
+				line += "  [" + render.ShortFolder(d.Folder) + "]"
+			}
+			fmt.Fprintln(out, line)
+		}
+		return nil
+	case "show", "delete":
+		if len(f.rest) != 2 {
+			return fmt.Errorf("usage: attachment-memory decisions %s D-0007", sub)
+		}
+		id, err := store.ParseDecisionLabel(f.rest[1])
+		if err != nil {
+			return err
+		}
+		d, err := st.GetDecision(id)
+		if err != nil {
+			return err
+		}
+		if sub == "show" {
+			fmt.Fprint(out, render.DecisionFull(d))
+			return nil
+		}
+		if err := st.DeleteDecision(id); err != nil {
+			return err
+		}
+		if config.Load().WantsDecisionsFile(d.Folder) {
+			_ = render.WriteDecisionsFile(st, d.Folder)
+		}
+		fmt.Fprintf(out, "%s was deleted.\n", d.Label())
+		return nil
+	case "file":
+		if len(f.rest) != 2 || (f.rest[1] != "on" && f.rest[1] != "off") {
+			return errors.New("usage: attachment-memory decisions file on | off")
+		}
+		folder := here()
+		if f.values["folder"] != "" {
+			folder = absFolder(f.values["folder"])
+		}
+		on := f.rest[1] == "on"
+		cfg := config.Load()
+		cfg.SetDecisionsFile(folder, on)
+		if err := config.Save(cfg); err != nil {
+			return err
+		}
+		target := filepath.Join(folder, render.DecisionsFileName)
+		if !on {
+			fmt.Fprintf(out, "%s is no longer kept up to date. The file itself was left in place: delete it yourself if you like.\n", target)
+			return nil
+		}
+		if err := render.WriteDecisionsFile(st, folder); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s now lists this project's decisions and is kept up to date.\n", target)
+		fmt.Fprintln(out, "Any AI tool can read it. It lives in your project, so it will be committed unless you ignore it.")
+		return nil
+	}
+	return fmt.Errorf("unknown decisions command %q", sub)
+}
+
+// decisionRows exports decisions in the same shape as notes, with kind
+// "decision" and the status in outcome.
+func decisionRows(decisions []store.Decision) []exportRow {
+	rows := make([]exportRow, 0, len(decisions))
+	for _, d := range decisions {
+		updated := d.Updated
+		rows = append(rows, exportRow{
+			ID: d.Label(), Kind: "decision", Folder: d.Folder, Title: d.Title, Details: d.Details, Why: d.Why,
+			Outcome: d.Status, Tool: d.Tool, Session: d.Session, FirstSeen: d.Created, NoteUpdated: &updated,
+		})
+	}
+	return rows
 }

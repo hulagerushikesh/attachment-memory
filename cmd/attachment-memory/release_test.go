@@ -131,7 +131,7 @@ func TestReleaseFilesAgree(t *testing.T) {
 			t.Fatalf("%s has %d steps, want 1", event, len(groups))
 		}
 		matcher := regexp.MustCompile(groups[0].Matcher)
-		for _, tool := range []string{hook.PluginSaveTool, hook.CodexSaveTool} {
+		for _, tool := range []string{hook.PluginSaveTool, hook.CodexSaveTool, "mcp__plugin_attachment-memory_notes__decision_save", "mcp__attachment_memory__decision_list"} {
 			if !matcher.MatchString(tool) {
 				t.Errorf("%s does not cover our own %s", event, tool)
 			}

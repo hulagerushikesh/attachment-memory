@@ -252,7 +252,7 @@ func TestTheCommandsAPersonUses(t *testing.T) {
 
 	out, _ := run("export", "--json")
 	var rows []map[string]any
-	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 || rows[0]["details"] != "ERROR 4471 on vol-7" {
+	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) < 1 || rows[0]["details"] != "ERROR 4471 on vol-7" {
 		t.Errorf("data export is wrong: %v\n%s", err, out)
 	}
 
@@ -268,6 +268,27 @@ func TestTheCommandsAPersonUses(t *testing.T) {
 	if out, code := run("frobnicate"); code == 0 || !strings.Contains(out, "unknown command") {
 		t.Errorf("unknown command: %s", out)
 	}
+
+	// Decisions: listed, shown, exported, kept in DECISIONS.md only when asked.
+	func() {
+		st, _ := store.Open(config.StorePath())
+		defer st.Close()
+		st.SaveDecision(store.DecisionFields{Title: "Raise the vol-7 quota to 80 GB", Why: "uploads hit 62 GB"}, here(), "s1", "test")
+	}()
+	check("D-0001", "decisions")
+	check("uploads hit 62 GB", "decisions", "show", "D-0001")
+	check("# Decisions (1)", "export")
+	if _, err := os.Stat(filepath.Join(here(), "DECISIONS.md")); err == nil {
+		t.Error("DECISIONS.md exists before it was asked for")
+	}
+	check("kept up to date", "decisions", "file", "on")
+	if data, _ := os.ReadFile(filepath.Join(here(), "DECISIONS.md")); !strings.Contains(string(data), "80 GB") {
+		t.Errorf("DECISIONS.md lacks the decision:\n%s", data)
+	}
+	check("no longer kept up to date", "decisions", "file", "off")
+	os.Remove(filepath.Join(here(), "DECISIONS.md"))
+	check("D-0001 was deleted", "decisions", "delete", "D-0001")
+	check("No decisions", "decisions")
 
 	check("Deleted "+label, "delete", label)
 	check("No notes", "list")

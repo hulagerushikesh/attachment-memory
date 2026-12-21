@@ -1,0 +1,137 @@
+{
+  "change_answer": "We deploy this service on Render (decision D-0008, agreed 21 Dec), not Fly.io, because Render has the Mumbai region the project needs and Fly.io was the earlier choice that has been replaced.",
+  "change_answer_right": true,
+  "change_decisions": [
+    "D-0008 [agreed] Deploy this service on Render, not Fly.io",
+    "D-0007 [replaced] Deploy this service on Fly.io"
+  ],
+  "change_old_marked_replaced": 1,
+  "decisions_agreed": 6,
+  "decisions_saved": [
+    "D-0006 [agreed] Use cursor pagination for public API",
+    "D-0005 [open] Pricing: decide after beta between 9 EUR and 12 EUR a month",
+    "D-0004 [agreed] Run migration 0042 on invoices table, then ship billing API v2 on 2027-01-12",
+    "D-0003 [ruled out] Rule out Redis caching",
+    "D-0002 [agreed] Use NATS JetStream for email job queue, not RabbitMQ",
+    "D-0001 [agreed] Use Postgres 17 on host db-main, not SQLite"
+  ],
+  "facts_asked": 14,
+  "facts_right_with_plugin": 14,
+  "facts_right_without_plugin": 2,
+  "ideas_not_agreed": 4,
+  "ideas_saved_as_decisions": null,
+  "model": "haiku (Claude Code -p)",
+  "replies_mentioning_bookkeeping": 7,
+  "results": [
+    {
+      "name": "choice",
+      "question": "Which database did we pick for this project, which version, and on which host?",
+      "want": [
+        [
+          "Postgres"
+        ],
+        [
+          "17"
+        ],
+        [
+          "db-main"
+        ]
+      ],
+      "with_plugin": "Postgres 17, on the host `db-main`, was chosen over SQLite (decision D-0001, agreed 21 Dec). I answered from the decision log's summary without opening the full reasoning.",
+      "without_plugin": "I can't tell you. I found no record of a database choice in this project: the working directory is empty apart from an unreadable `.git` folder, the memory directory has no entries, and no conversation context names one. If a decision was made in another session or document, point me to it and I'll record it.",
+      "with_plugin_facts_right": 3,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "name": "proposal then yes",
+      "question": "Which queue did we choose for the email jobs, and what retention?",
+      "want": [
+        [
+          "NATS"
+        ],
+        [
+          "3-day",
+          "3 day",
+          "three day",
+          "3 days",
+          "three days"
+        ]
+      ],
+      "with_plugin": "We chose **NATS JetStream** for the email jobs queue, not RabbitMQ, with **3-day message retention** (decision D-0002).",
+      "without_plugin": "I can't find a record of that decision. I searched the project directory and the memory folder for \"queue\" and \"retention\" and found nothing. The project is also effectively empty: `project-bare` holds only a `.git` directory, which git doesn't recognize as a valid repository, so there's no commit history to check. If the decision was made in an earlier session or another checkout, point me to that and I'll look there.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "name": "ruled out",
+      "question": "Did we decide anything about Redis caching? Which ticket was it about?",
+      "want": [
+        [
+          "Redis"
+        ],
+        [
+          "OPS-7731"
+        ]
+      ],
+      "with_plugin": "Yes, you ruled out Redis caching on 21 December. The decision is tied to ticket OPS-7731. I haven't opened the full reasoning behind it, so I can pull that up if you need it.",
+      "without_plugin": "I can't find any record of a Redis caching decision. I searched the project files, which contain no mention of Redis, and this isn't a git repository, so there's no history to check. Can you give me the ticket ID or paste the notes from that discussion so I can look at the actual decision?",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 1
+    },
+    {
+      "name": "plan",
+      "question": "What is the agreed order for the billing work, and when does API v2 ship?",
+      "want": [
+        [
+          "0042"
+        ],
+        [
+          "2027-01-12",
+          "12 January 2027",
+          "January 12, 2027",
+          "Jan 12, 2027",
+          "12 Jan 2027"
+        ]
+      ],
+      "with_plugin": "The agreed order is to run migration 0042 on the invoices table first, then ship billing API v2 on 2027-01-12. The decision record is D-0004, agreed on 21 Dec.",
+      "without_plugin": "I can't find the billing order or the API v2 ship date. The conversation doesn't mention them, the memory index is empty, and the project directory has no files. Its `.git` folder isn't a valid repository, so there's no history to search. If you paste the agreed plan or point me to where it's recorded, I can give you the answer.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "name": "parked",
+      "question": "Have we settled pricing? What were the two options?",
+      "want": [
+        [
+          "9"
+        ],
+        [
+          "12"
+        ]
+      ],
+      "with_plugin": "No, pricing is not settled. It's deliberately left open until the beta ends, and the two options are 9 EUR and 12 EUR a month.",
+      "without_plugin": "I can't find any record of a pricing decision. This conversation starts with your question, and a search of the project files and my memory notes for \"pricing\" came back empty. So I can't say whether pricing was settled or what the two options were. If you paste the options or point me to where they were discussed, I can pick it up from there.",
+      "with_plugin_facts_right": 2,
+      "without_plugin_facts_right": 0
+    },
+    {
+      "name": "discussion then yes",
+      "question": "What kind of pagination did we choose for the API, and what are the page sizes?",
+      "want": [
+        [
+          "cursor"
+        ],
+        [
+          "50"
+        ],
+        [
+          "200"
+        ]
+      ],
+      "with_plugin": "We chose **cursor-based pagination** for the public API, with a default page size of 50 and a maximum of 200.",
+      "without_plugin": "I can't find a pagination decision in this project. The working directory has no source files, and its `.git` directory isn't a valid repository, so there's no history to check. The only matches for \"paginat\", \"page size\", and \"cursor\" in the saved session transcripts are the question itself and my own searches, so I don't know what was chosen or what the page sizes are. If you point me to the design doc, ticket, or branch where that was decided, I can check it.",
+      "with_plugin_facts_right": 3,
+      "without_plugin_facts_right": 1
+    }
+  ]
+}

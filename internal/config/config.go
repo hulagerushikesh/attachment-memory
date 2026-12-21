@@ -21,6 +21,9 @@ type Config struct {
 	Links        bool     `json:"links"`         // treat web addresses the user types as attachments
 	Paused       bool     `json:"paused"`        // capture nothing while true
 	Exclude      []string `json:"exclude"`       // folders that must leave no trace
+	// DecisionsFile lists the project folders that asked for a DECISIONS.md,
+	// kept up to date in the folder itself. Off unless the user turns it on.
+	DecisionsFile []string `json:"decisions_file,omitempty"`
 }
 
 // Default returns the settings a new install starts with.
@@ -95,6 +98,30 @@ func (c Config) Excluded(folder string) bool {
 		}
 	}
 	return false
+}
+
+// WantsDecisionsFile reports whether a project folder asked for DECISIONS.md.
+func (c Config) WantsDecisionsFile(folder string) bool {
+	for _, f := range c.DecisionsFile {
+		if filepath.Clean(f) == filepath.Clean(folder) {
+			return true
+		}
+	}
+	return false
+}
+
+// SetDecisionsFile turns DECISIONS.md on or off for a project folder.
+func (c *Config) SetDecisionsFile(folder string, on bool) {
+	kept := c.DecisionsFile[:0]
+	for _, f := range c.DecisionsFile {
+		if filepath.Clean(f) != filepath.Clean(folder) {
+			kept = append(kept, f)
+		}
+	}
+	if on {
+		kept = append(kept, filepath.Clean(folder))
+	}
+	c.DecisionsFile = kept
 }
 
 // Within reports whether child is parent or lies inside it.

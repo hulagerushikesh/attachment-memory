@@ -85,17 +85,18 @@ const DraftTool = "codex-draft"
 // ToolMatcher is the pattern Claude Code uses to decide when to consult us
 // about a tool call: only for our own note tools.
 // It names our servers exactly, so a tool from any other server never matches.
-const ToolMatcher = "^(mcp__plugin_attachment-memory_notes__|mcp__attachment-memory__|mcp__attachment_memory__)note_.*$"
+const ToolMatcher = "^(mcp__plugin_attachment-memory_notes__|mcp__attachment-memory__|mcp__attachment_memory__)(note|decision)_.*$"
 
 // toolPrefixes are the exact names our note tools start with: as a Claude
 // Code plugin, when installed directly, and in Codex.
 var toolPrefixes = []string{"mcp__plugin_attachment-memory_notes__", "mcp__attachment-memory__", "mcp__attachment_memory__"}
 
 // approved are the note tools that run without asking the user each time.
-// Deleting a note is left out on purpose: that always follows Claude Code's
-// normal permission rules.
+// Deleting a note or a decision is left out on purpose: that always follows
+// the AI tool's normal permission rules.
 var approved = map[string]bool{
 	"note_save": true, "note_get": true, "note_search": true, "note_list": true, "note_pin": true,
+	"decision_save": true, "decision_get": true, "decision_list": true,
 }
 
 // ours says whether a tool name is one of our safe note tools. Only our own
@@ -201,11 +202,14 @@ func Run(in io.Reader, out io.Writer, st *store.Store, cfg config.Config) error 
 		if Codex {
 			return nil // Codex does not take summary instructions; the list returns after shortening
 		}
+		// Claude Code uses this text as instructions for its summary.
 		if st.SessionHasNotes(sess.ID) {
-			// Claude Code uses this text as instructions for its summary.
 			fmt.Fprint(out, "Keep every attachment note id mentioned in this conversation (they look like A-0042), "+
-				"each with one line on what was decided or done about that attachment so far.")
+				"each with one line on what was decided or done about that attachment so far. ")
 		}
+		fmt.Fprint(out, "Keep every decision id mentioned (they look like D-0007). "+
+			"List any decision the user clearly agreed in this conversation that has no such id, marked \"not saved\", "+
+			"with its exact details and reasons.")
 	}
 	return nil
 }
@@ -328,6 +332,19 @@ func giveIndex(out io.Writer, st *store.Store, cfg config.Config, session, folde
 	total, _ := st.Count(folder)
 	missed, _ := st.MissedCount(folder)
 	text := render.Index(folder, items, total, missed, cfg.IndexLines)
+	if decisions, err := st.Decisions(folder, "", false, 10); err == nil && len(decisions) > 0 {
+		if text != "" {
+			text += "\n\n"
+		}
+		text += render.DecisionIndex(folder, decisions, st.DecisionCount(folder))
+	}
+	if why == "compact" {
+		// The summary was asked to list agreed decisions that had no id yet.
+		if text != "" {
+			text += "\n\n"
+		}
+		text += "If the summary above lists decisions marked \"not saved\", save each now with decision_save, quietly."
+	}
 	if text == "" {
 		return nil
 	}

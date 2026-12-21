@@ -1,9 +1,11 @@
 package mcp
 
 import (
+	"attachment-memory/internal/config"
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -107,7 +109,8 @@ func TestHandshakeAndToolList(t *testing.T) {
 			t.Errorf("%v has no object schema", tool["name"])
 		}
 	}
-	for _, want := range []string{"note_save", "note_get", "note_search", "note_list", "note_pin", "note_delete"} {
+	for _, want := range []string{"note_save", "note_get", "note_search", "note_list", "note_pin", "note_delete",
+		"decision_save", "decision_get", "decision_list", "decision_delete"} {
 		if !names[want] {
 			t.Errorf("tool %s is missing", want)
 		}
@@ -265,5 +268,73 @@ func TestProjectComesFromTheChat(t *testing.T) {
 	}
 	if items, _ := st.List("/p/a", true, 0); len(items) != 2 {
 		t.Errorf("%d notes in the chat's project, want 2", len(items))
+	}
+}
+
+func TestDecisionsThroughTheTools(t *testing.T) {
+	c := newClient(t)
+	text, failed := c.call("decision_save", map[string]any{
+		"title": "Use Postgres, not SQLite", "details": "Postgres 17 on db-main", "why": "several writers",
+	})
+	if failed || !strings.Contains(text, "D-0001 saved") {
+		t.Fatalf("save: %s", text)
+	}
+	c.call("decision_save", map[string]any{"title": "No Redis", "status": "ruled out"})
+	text, failed = c.call("decision_save", map[string]any{"title": "Use SQLite after all", "replaces": "D-0001"})
+	if failed || !strings.Contains(text, "D-0001 is marked replaced") {
+		t.Fatalf("replace: %s", text)
+	}
+	text, _ = c.call("decision_list", map[string]any{})
+	if strings.Contains(text, "D-0001") || !strings.Contains(text, "D-0002") || !strings.Contains(text, "D-0003") {
+		t.Errorf("current list: %s", text)
+	}
+	text, _ = c.call("decision_list", map[string]any{"history": true})
+	if !strings.Contains(text, "replaced by D-0003") {
+		t.Errorf("history: %s", text)
+	}
+	text, _ = c.call("decision_get", map[string]any{"id": "D-0001"})
+	if !strings.Contains(text, "Postgres 17 on db-main") || !strings.Contains(text, "several writers") {
+		t.Errorf("get: %s", text)
+	}
+	if text, failed = c.call("decision_save", map[string]any{"title": "x", "status": "maybe"}); !failed {
+		t.Errorf("an unknown status was accepted: %s", text)
+	}
+	if text, failed = c.call("decision_get", map[string]any{"id": "A-0001"}); !failed {
+		t.Errorf("an attachment id was read as a decision: %s", text)
+	}
+	if text, failed = c.call("decision_delete", map[string]any{"id": "D-0003"}); failed || !strings.Contains(text, "deleted") {
+		t.Errorf("delete: %s", text)
+	}
+	text, _ = c.call("decision_list", map[string]any{})
+	if !strings.Contains(text, "D-0001") {
+		t.Errorf("deleting the newer decision should bring the older one back: %s", text)
+	}
+}
+
+func TestDecisionsFileOnlyWhereAskedFor(t *testing.T) {
+	t.Setenv("AM_HOME", t.TempDir())
+	st, err := store.Open(filepath.Join(t.TempDir(), "notes.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	on, off := t.TempDir(), t.TempDir()
+	cfg := config.Default()
+	cfg.SetDecisionsFile(on, true)
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{on, off} {
+		c := &client{t: t, server: &Server{Store: st, Folder: folder, Tool: "test"}}
+		if text, failed := c.call("decision_save", map[string]any{"title": "Ship on Friday", "why": "after the migration"}); failed {
+			t.Fatal(text)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(on, "DECISIONS.md"))
+	if err != nil || !strings.Contains(string(data), "Ship on Friday") || !strings.Contains(string(data), "after the migration") {
+		t.Errorf("DECISIONS.md where it was asked for: %v\n%s", err, data)
+	}
+	if _, err := os.Stat(filepath.Join(off, "DECISIONS.md")); err == nil {
+		t.Error("DECISIONS.md was written in a folder that did not ask for it")
 	}
 }
