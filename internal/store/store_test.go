@@ -234,9 +234,21 @@ func TestSizeCapDropsLeastRecentlyUsedFirst(t *testing.T) {
 		ids = append(ids, item.ID)
 	}
 	st.Pin(ids[0], true)
-	removed, _, err := st.Cleanup(90, 1)
-	if err != nil || removed == 0 {
-		t.Fatalf("nothing removed over the cap (err %v)", err)
+	// Clean-up works within a time budget and carries on at the next start,
+	// so on a slow machine it may take more than one round.
+	removed := 0
+	for round := 0; round < 20; round++ {
+		n, finished, err := st.Cleanup(90, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		removed += n
+		if finished {
+			break
+		}
+	}
+	if removed == 0 {
+		t.Fatal("nothing removed over the cap")
 	}
 	if st.SizeBytes() > 1024*1024 {
 		t.Errorf("store is still %d bytes", st.SizeBytes())
