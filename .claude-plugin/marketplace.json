@@ -9,7 +9,7 @@
     {
       "name": "attachment-memory",
       "source": "./plugin",
-      "description": "Keeps a short note for every screenshot, file and link you paste, so later sessions still know what it showed and what was decided. Local only, no tracking.",
+      "description": "Keeps a short note for every screenshot, file and link you paste, and the decisions you agree with your assistant, so later sessions still know them. Local only, no tracking.",
       "author": {
         "name": "Rushikesh Hulage",
         "url": "https://github.com/hulagerushikesh"

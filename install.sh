@@ -9,7 +9,7 @@
 # backed up first). Undo with: ~/.attachment-memory/bin/attachment-memory remove claude-code
 set -eu
 
-VERSION="0.3.6"
+VERSION="0.4.0"
 REPO="hulagerushikesh/attachment-memory"
 
 say() { printf '%s\n' "$*"; }

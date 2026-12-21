@@ -70,5 +70,7 @@ it was 0. Raw results: [docs/benchmark/decisions-2026-12-21.json](docs/benchmark
 
 **Limits.** One run, one model, six decisions stated clearly. Real
 conversations are vaguer. In 7 replies the assistant mentioned that it had
-saved a decision (never asking the user). Cross-tool recall, decided in
-Claude Code and asked in Codex, was not part of this run.
+saved a decision (never asking the user). Cross-tool recall was checked
+separately, once each way: a decision agreed in Claude Code was given
+correctly by a new Codex chat, and one agreed in Codex by a new Claude Code
+session.

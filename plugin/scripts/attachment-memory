@@ -8,7 +8,7 @@
 # After that it starts the kept copy and never uses the network again.
 set -u
 
-VERSION="0.3.6"
+VERSION="0.4.0"
 REPO="hulagerushikesh/attachment-memory"
 
 fail() {
@@ -45,12 +45,12 @@ ext=""
 # workflow rebuilds the files and refuses to publish if any differs.
 # BEGIN PINS
 case "$os/$arch" in
-darwin/amd64) want="ee4f69037af9c3f09b0ab647e38066138c43643c097ffb854dc3b22da0129858" ;;
-darwin/arm64) want="6dfcb7848469972589fbfdef9813c48f90b488704465ee7b7b692dd892c53cd4" ;;
-linux/amd64) want="766b5c994af5cf129a7f7fb66ef9226d951fe9d8f0ac4bf053fc9e532b10d3c3" ;;
-linux/arm64) want="15864ed098f82bccc107ccd22b453ba435702b869894c8b9451f5b32f7a48728" ;;
-windows/amd64) want="8b0e9e5ba4c4ab6402ed54e4817f96fb18779a28355dcd56aee7f73b00c819af" ;;
-windows/arm64) want="5613cb4cdf56fb02720460c9d7b62732b08b5c62fcec745a9848e56b704def15" ;;
+darwin/amd64) want="4c8e4d5e36d00c7f233ff10343f53fa752b29ff2cf8471a750bc5c81508d3c59" ;;
+darwin/arm64) want="83808086841b86530fca8bb21e35981e201226e8a3927470abff059e85cdd871" ;;
+linux/amd64) want="b8aff32020ba7212d2af34f4e35142845723afea59de1bdd2a28d3bca15f911a" ;;
+linux/arm64) want="7a68610418fe7e253d213fce5772eafb83c99ca7dd61d2aba28f6accda1e2a24" ;;
+windows/amd64) want="e67fbb1b611663ea7994510b2129e143210d5c5a3f133729adcafc1d975e7d8f" ;;
+windows/arm64) want="c08982f11db3be029d48631af888d0f94655c3ad13f81420c13a12bbf6ed1ffc" ;;
 esac
 # END PINS
 

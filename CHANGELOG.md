@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.4.0
 
 - **Decisions.** The assistant now keeps the decisions you agree about a
   project (a choice, something ruled out, a plan, a question parked on
@@ -9,6 +9,11 @@
   `decision_list` and `decision_delete`, and a `decisions` command.
 - **DECISIONS.md, if you want it.** `attachment-memory decisions file on`
   keeps a readable list in the project for AI tools without the plugin.
+- Tested in real sessions: decisions agreed in Claude Code were recalled in
+  Codex and the reverse; see BENCHMARK.md.
+
+After updating in Codex, check `/hooks`: Codex asks you to approve a plugin's
+steps again when its files change.
 
 ## 0.3.6
 

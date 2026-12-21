@@ -52,6 +52,14 @@ every note is checked for secret-looking text before it is saved. That check
 cannot recognise every password, so treat it as a safety net. See
 [PRIVACY.md](https://github.com/hulagerushikesh/attachment-memory/blob/main/PRIVACY.md).
 
+## Decisions
+
+The assistant also keeps the decisions you agree about a project (a choice,
+something ruled out, a plan, a question parked on purpose), without asking
+you. A new session, in Claude Code or Codex, starts with them. Ask it to
+"list our decisions", or see the
+[full README](https://github.com/hulagerushikesh/attachment-memory#decisions).
+
 ## Remove
 
 ```
