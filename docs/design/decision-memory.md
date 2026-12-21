@@ -89,12 +89,11 @@ A benchmark in the style of BENCHMARK.md:
 Syncing between computers, sharing with a team, summarising whole chats,
 and pulling decisions out of old chats after the fact.
 
-## Open questions for you
+## Answered 21 Dec 2026
 
-1. Should `DECISIONS.md` be offered at all, or stay a manual export?
-2. Is "at most 10 decisions at session start" the right size?
-3. Keep the name Attachment Memory, or describe it later as "memory for
-   what you share and what you decide"?
+1. `DECISIONS.md`: offered, opt-in per project (`decisions file on`).
+2. At most 10 decisions at session start: yes.
+3. Name: stays Attachment Memory.
 
 ## Rough size
 
